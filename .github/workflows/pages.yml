@@ -1,0 +1,29 @@
+name: Listening page
+on:
+  push:
+    branches: [stock]
+    paths: ["listening/**", ".github/workflows/pages.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency: pages
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: listening/build.sh "$PWD/build/site"
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: build/site
+      - uses: actions/deploy-pages@v5
+        id: deploy

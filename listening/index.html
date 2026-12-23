@@ -1,0 +1,81 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><link rel="icon" href="data:,"><title>openat3 listening test</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{color-scheme:light dark;--bg:#f6f5f2;--ink:#1d1d1b;--mute:#62615d;--line:#d2cfc7;--on:#0b6e5f;--onink:#fff}
+@media(prefers-color-scheme:dark){:root{--bg:#171716;--ink:#ecebe7;--mute:#a5a39d;--line:#3f3e3a;--on:#4fc3ae;--onink:#10201d}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 system-ui}
+main{max-width:760px;margin:0 auto;padding:48px 20px 80px}h1{font-size:28px;line-height:1.2;margin:0 0 10px}h2{font-size:20px;margin:36px 0 6px}
+h3{font-size:16px;margin:20px 0 4px}summary{cursor:pointer;color:var(--on);margin:0 0 12px}.wide{overflow-x:auto}.wide td,.wide th{padding:6px 8px;font-size:15px}
+p{margin:0 0 16px}.m,small{color:var(--mute)}a{color:var(--on)}
+button,select{font:inherit;color:inherit;background:none;border:1px solid var(--line);border-radius:10px;padding:10px 14px;cursor:pointer}
+select{background:var(--bg)}button:hover{border-color:var(--ink)}:focus-visible{outline:3px solid var(--on);outline-offset:2px}
+button[aria-pressed=true],.go{background:var(--on);color:var(--onink);border-color:var(--on)}button:disabled{opacity:.45;cursor:default}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}.item{display:grid;grid-template-columns:120px 1fr 3ch;gap:14px;align-items:center;margin:12px 0}
+input[type=range]{width:100%;accent-color:var(--on)}.scale{display:grid;grid-template-columns:120px 1fr 3ch;gap:14px;font-size:13px;color:var(--mute)}
+.scale div{display:flex;justify-content:space-between}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+td,th{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line)}progress{width:100%;accent-color:var(--on)}
+@media(max-width:520px){.item,.scale{grid-template-columns:84px 1fr 3ch;gap:8px}}
+</style></head><body><main id="m" aria-live="polite"></main><script>
+const CLIPS={rock:'Rock',indie:'Indie rock',folkrock:'Folk rock',guitars:'Guitars',jazz:'Jazz',electronic:'Electronic',piano:'Piano',voice:'Voice'};
+const MODES={lp2:'LP2 (132 kbps)',lp4:'LP4 (66 kbps)'},ENC={openat3:'openat3',reference:'Reference encoder',atracdenc:'atracdenc'};
+const REPO='https://github.com/nba28/openat3',m=document.getElementById('m'),$=q=>m.querySelector(q),$$=q=>[...m.querySelectorAll(q)];
+let ctx,srcs=[],gains=[],run=0;
+const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
+const file=(c,mode,k)=>`audio/${c}-${k==='original'||k==='anchor'?k:mode+'-'+k}.flac`;
+const load=async u=>{const r=await fetch(u);if(!r.ok)throw Error(u);return ctx.decodeAudioData(await r.arrayBuffer())};
+function stop(){run++;srcs.forEach(s=>s.stop());srcs=[];gains=[]}
+// Every version plays at once, in step; choosing one only changes which is heard.
+async function play(urls){stop();const mine=run;ctx??=new AudioContext({sampleRate:44100});ctx.resume();
+  const b=await Promise.all(urls.map(load));if(mine!==run)return false;const t=ctx.currentTime+.1;
+  b.forEach((x,i)=>{const s=ctx.createBufferSource(),g=ctx.createGain();s.buffer=x;s.loop=true;g.gain.value=0;s.connect(g).connect(ctx.destination);s.start(t);srcs.push(s);gains.push(g)});return true}
+function hear(i){if(!gains[i])return;gains.forEach((g,j)=>g.gain.setTargetAtTime(j===i?1:0,ctx.currentTime,.006));
+  $$('[data-i]').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.i===i))}
+onkeydown=e=>{if(e.target.matches('select')||e.metaKey||e.ctrlKey)return;const i=+e.key-1;if(e.key>='1'&&e.key<='9'&&gains[i]){e.preventDefault();hear(i)}};
+const fail=e=>{stop();m.insertAdjacentHTML('beforeend','<p role="alert">The audio could not be loaded. Reload the page to try again.</p>');console.error(e)};
+
+function home(){stop();m.innerHTML=`<h1>How does openat3 sound?</h1>
+<p>Eight music clips, encoded at the same size by three ATRAC3 encoders: openat3, atracdenc and a closed-source reference encoder. Take the blind test first, before you know which is which.</p>
+<h2>Blind test</h2><p>You rate five hidden versions of each clip against the original. One of them is the original itself, and one is made to sound bad on purpose. It takes 10 to 20 minutes; use headphones.</p>
+<div class="row"><button class="go" data-t="lp4">Test LP4 (66 kbps)</button><button class="go" data-t="lp2">Test LP2 (132 kbps)</button></div>
+<p class="m">LP4 is the easier one: the differences are larger. Nothing is sent anywhere unless you choose to share it.</p>
+<h2>Just listen</h2><p class="m">The names are shown here, so this is not a blind test.</p>
+<div class="row"><select id="c" aria-label="Clip">${Object.entries(CLIPS).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select>
+<select id="d" aria-label="Mode">${Object.entries(MODES).reverse().map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select><button id="p">Play</button></div>
+<div class="row">${['original',...Object.keys(ENC)].map((k,i)=>`<button data-i="${i}" disabled aria-pressed="false">${ENC[k]||'Original'}</button>`).join('')}</div>
+<p><small>The clip loops; switch while it plays, or press 1 to 4.</small></p>
+<h2>Software scores</h2><p class="m">Best opened after the blind test, so that they don't sway you.</p>
+<details><summary>Show the scores</summary>
+<p><b>SNR</b> (signal-to-noise ratio) compares the music with the error the encoder added. Higher means the sound wave is closer to the original, but not always that it sounds better. <b>ViSQOL</b> is a program that predicts how a listener would rate the sound, from 1 to 5. Neither replaces real ears.</p>
+<h3>LP4 (66 kbps)</h3><div class="wide"><table><tr><th rowspan="2">Clip</th><th colspan="3">SNR, dB</th><th colspan="3">ViSQOL, 1 to 5</th></tr><tr><th>openat3</th><th>Reference</th><th>atracdenc</th><th>openat3</th><th>Reference</th><th>atracdenc</th></tr><tr><th scope="row">Rock</th><td>17.03</td><td>17.03</td><td>15.73</td><td>3.56</td><td>3.56</td><td>3.73</td></tr><tr><th scope="row">Indie rock</th><td>13.63</td><td>13.63</td><td>13.40</td><td>3.92</td><td>3.92</td><td>2.90</td></tr><tr><th scope="row">Folk rock</th><td>16.84</td><td>16.84</td><td>15.38</td><td>3.64</td><td>3.64</td><td>3.84</td></tr><tr><th scope="row">Guitars</th><td>16.33</td><td>16.33</td><td>15.09</td><td>3.66</td><td>3.66</td><td>3.25</td></tr><tr><th scope="row">Jazz</th><td>13.82</td><td>13.82</td><td>13.05</td><td>3.28</td><td>3.28</td><td>3.10</td></tr><tr><th scope="row">Electronic</th><td>12.80</td><td>12.80</td><td>11.88</td><td>3.92</td><td>3.92</td><td>4.07</td></tr><tr><th scope="row">Piano</th><td>20.96</td><td>20.96</td><td>22.78</td><td>4.34</td><td>4.34</td><td>4.11</td></tr><tr><th scope="row">Voice</th><td>23.53</td><td>23.54</td><td>20.11</td><td>3.88</td><td>3.88</td><td>4.03</td></tr><tr><th scope="row">Mean</th><td>16.87</td><td>16.87</td><td>15.93</td><td>3.77</td><td>3.77</td><td>3.63</td></tr></table></div>
+<h3>LP2 (132 kbps)</h3><div class="wide"><table><tr><th rowspan="2">Clip</th><th colspan="3">SNR, dB</th><th colspan="3">ViSQOL, 1 to 5</th></tr><tr><th>openat3</th><th>Reference</th><th>atracdenc</th><th>openat3</th><th>Reference</th><th>atracdenc</th></tr><tr><th scope="row">Rock</th><td>20.59</td><td>20.59</td><td>19.80</td><td>4.01</td><td>4.01</td><td>3.88</td></tr><tr><th scope="row">Indie rock</th><td>19.13</td><td>19.13</td><td>17.88</td><td>4.47</td><td>4.47</td><td>4.46</td></tr><tr><th scope="row">Folk rock</th><td>21.17</td><td>21.17</td><td>20.06</td><td>4.22</td><td>4.22</td><td>4.22</td></tr><tr><th scope="row">Guitars</th><td>21.89</td><td>21.90</td><td>24.00</td><td>4.26</td><td>4.26</td><td>3.84</td></tr><tr><th scope="row">Jazz</th><td>16.84</td><td>16.84</td><td>16.60</td><td>3.84</td><td>3.84</td><td>4.16</td></tr><tr><th scope="row">Electronic</th><td>14.50</td><td>14.50</td><td>13.08</td><td>4.12</td><td>4.12</td><td>4.13</td></tr><tr><th scope="row">Piano</th><td>32.47</td><td>32.47</td><td>31.97</td><td>4.64</td><td>4.64</td><td>4.58</td></tr><tr><th scope="row">Voice</th><td>22.42</td><td>22.42</td><td>20.88</td><td>4.12</td><td>4.12</td><td>4.08</td></tr><tr><th scope="row">Mean</th><td>21.13</td><td>21.13</td><td>20.53</td><td>4.21</td><td>4.21</td><td>4.17</td></tr></table></div>
+</details>
+<p><small>The music, its licences, the encoded files and the measurements are in <a href="${REPO}/tree/stock/listening">the repository</a>.</small></p>`;
+  $$('[data-t]').forEach(b=>b.onclick=()=>test(b.dataset.t));$$('[data-i]').forEach(b=>b.onclick=()=>hear(+b.dataset.i));
+  const off=()=>{stop();$('#p').textContent='Play';$$('[data-i]').forEach(b=>{b.disabled=true;b.setAttribute('aria-pressed',false)})};
+  $('#c').onchange=$('#d').onchange=off;
+  $('#p').onclick=()=>{if(srcs.length)return off();$('#p').textContent='Loading…';const c=$('#c').value,d=$('#d').value;
+    play(['original',...Object.keys(ENC)].map(k=>file(c,d,k))).then(ok=>{if(ok){$('#p').textContent='Stop';$$('[data-i]').forEach(b=>b.disabled=false);hear(0)}}).catch(fail)}}
+
+function test(mode){const order=shuffle(Object.keys(CLIPS)),out=[];let at=0;
+  const next=()=>{const c=order[at],v=shuffle(['original','anchor',...Object.keys(ENC)]);
+    m.innerHTML=`<p class="m">${MODES[mode]}, clip ${at+1} of ${order.length}</p><progress max="${order.length}" value="${at}"></progress>
+    <h1 style="margin-top:18px">How close is each version to the original?</h1><p>Press a version to hear it, and rate it. The original is hidden among them and should get 100.</p>
+    <div class="row"><button data-i="0" disabled>Original (1)</button></div><div class="scale"><span></span><div><span>Bad</span><span>Poor</span><span>Fair</span><span>Good</span><span>Excellent</span></div><span></span></div>
+    ${v.map((k,i)=>`<div class="item"><button data-i="${i+1}" disabled>${'ABCDE'[i]} (${i+2})</button><input type="range" min="0" max="100" value="0" data-r="${i}" disabled aria-label="Rating of ${'ABCDE'[i]}"><output>–</output></div>`).join('')}
+    <div class="row"><button class="go" id="n" disabled>${at+1<order.length?'Next clip':'Finish'}</button><button id="q">Leave the test</button></div><p class="m" id="s">Loading…</p>`;
+    const set=new Set;$('#q').onclick=()=>{if(confirm('Leave the test? Your ratings will be lost.'))home()};
+    $$('[data-i]').forEach(b=>b.onclick=()=>hear(+b.dataset.i));
+    $$('[data-r]').forEach(r=>r.oninput=()=>{r.nextElementSibling.textContent=r.value;set.add(r.dataset.r);if(set.size===v.length){$('#n').disabled=false;$('#s').textContent=''}});
+    $('#n').onclick=()=>{const x={clip:c};v.forEach((k,i)=>x[k]=+$(`[data-r="${i}"]`).value);out.push(x);++at<order.length?next():done(mode,out)};
+    play([file(c,mode,'original'),...v.map(k=>file(c,mode,k))]).then(ok=>{if(ok){$$('[data-i],[data-r]').forEach(b=>b.disabled=false);$('#s').textContent='Rate all five to go on.';hear(0)}}).catch(fail)};
+  next()}
+
+function done(mode,out){stop();const mean=k=>out.reduce((s,x)=>s+x[k],0)/out.length;
+  const text=JSON.stringify({version:1,mode,ratings:out}),names={original:'Original (hidden)',...ENC,anchor:'Low anchor (muffled on purpose)'};
+  m.innerHTML=`<h1>Done. Thank you!</h1><p>Your mean ratings for ${MODES[mode]}:</p><table><tr><th>Version</th><th>Mean</th></tr>${Object.entries(names).map(([k,v])=>`<tr><td>${v}</td><td>${mean(k).toFixed(1)}</td></tr>`).join('')}</table>
+  <h2>Share your ratings</h2><p>One listener proves little; many do. Your ratings contain no name and nothing about your computer. Good or bad for openat3, they all count.</p>
+  <div class="row"><button class="go" id="g">Send as a GitHub issue</button><button id="k">Copy the ratings</button><button id="h">Back to the start</button></div><p class="m">GitHub shows you the text first, and your GitHub name with it.</p>`;
+  $('#g').onclick=()=>open(`${REPO}/issues/new?title=${encodeURIComponent('Listening test: '+mode.toUpperCase())}&body=${encodeURIComponent('Headphones or speakers: \n\n```json\n'+text+'\n```')}`,'_blank','noopener');
+  $('#k').onclick=e=>navigator.clipboard.writeText(text).then(()=>e.target.textContent='Copied');$('#h').onclick=home}
+home();
+</script></body></html>

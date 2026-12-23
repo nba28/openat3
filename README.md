@@ -134,6 +134,9 @@ themselves:
 
 ## Quality
 
+Hear it for yourself: the [listening page](https://nba28.github.io/openat3/) has music clips from three encoders, by name
+or as a blind test. Every listener's ratings help. [How it was made, and measurements](listening/README.md).
+
 This is measured on 8 test signals (noise, sweeps, transients, silence and others) at every bitrate. Each column is the
 mean SNR in dB of the decoded file against the source, for openat3 and for a reference encoder at the same bitrate.
 Silent files are left out of the means.
