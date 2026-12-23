@@ -45,22 +45,6 @@ void huff_from_counts(Huff *h, const uint8_t counts[12], const uint8_t *syms)
 	huff_from_lens(h, n, lens, 1, syms, 1);
 }
 
-int huff_len(const Huff *h, int sym)
-{
-	if (sym < 0 || sym > 255 || h->index[sym] < 0)
-		return 0;
-	return h->len[h->index[sym]];
-}
-
-int huff_put(BitWriter *bw, const Huff *h, int sym)
-{
-	int len = huff_len(h, sym);
-
-	if (len)
-		bw_put(bw, h->code[h->index[sym]], len);
-	return len;
-}
-
 int huff_get(BitReader *br, const Huff *h)
 {
 	uint32_t code = 0;

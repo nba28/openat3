@@ -9,11 +9,11 @@
  */
 
 #include <math.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "atrac3_enc.h"
+#include "once.h"
 
 #ifndef M_SQRT2
 #define M_SQRT2 1.41421356237309504880
@@ -28,6 +28,12 @@
 #define ALG0_SCALE 0.9998721f
 
 static float qmf_h[48];
+
+static void build_qmf(void)
+{
+	for (int i = 0; i < 24; i++)
+		qmf_h[i] = qmf_h[47 - i] = atrac3_qmf_48tap_half[i];
+}
 
 static float maxabs(const float *x, int n)
 {
@@ -610,11 +616,8 @@ int atrac3_unit_bits(const A3Unit *u, int side)
  * the unit loses its top subbands, then its tonal components. */
 static void fit_unit(A3Unit *u, int side, int bits)
 {
-	static int warned;
 	int over = atrac3_unit_bits(u, side) > bits;
 
-	if (over && !warned++)
-		fprintf(stderr, "openat3: an ATRAC3 unit over its budget was cut\n");
 	while (over && u->nsub > 1) {
 		u->sel[--u->nsub] = 0;
 		while (u->nsub > 1 && !u->sel[u->nsub - 1])
@@ -634,8 +637,7 @@ Atrac3Enc *atrac3_enc_new(const At3Format *fmt)
 	if (!e)
 		return NULL;
 	atrac3_enc_init_tables();
-	for (int i = 0; i < 24; i++)
-		qmf_h[i] = qmf_h[47 - i] = atrac3_qmf_48tap_half[i];
+	RUN_ONCE(build_qmf);
 	e->fmt = *fmt;
 	e->nch = fmt->channels;
 	e->alg = fmt->kbps == 132 || (fmt->kbps == 66 && fmt->channels == 1);
@@ -649,17 +651,12 @@ Atrac3Enc *atrac3_enc_new(const At3Format *fmt)
 		double s = sin(M_PI * (j + 0.5) / 512);
 		e->window[j] = (float)(s * s);
 	}
-	if (mdct_init(&e->mdct, A3_BAND)) {
-		free(e);
-		return NULL;
-	}
+	mdct_init(&e->mdct, A3_BAND);
 	return e;
 }
 
 void atrac3_enc_free(Atrac3Enc *e)
 {
-	if (e)
-		mdct_free(&e->mdct);
 	free(e);
 }
 

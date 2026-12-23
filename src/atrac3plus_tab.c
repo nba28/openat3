@@ -8,6 +8,7 @@
  */
 
 #include "atrac3plus_tab.h"
+#include "once.h"
 
 Huff atrac3p_wl_huff[4], atrac3p_ct_huff[4], atrac3p_sf_huff[8];
 Huff atrac3p_spec_huff[112], atrac3p_gain_huff[11], atrac3p_tone_huff[7];
@@ -18,15 +19,9 @@ static const uint8_t *build(Huff *h, const uint8_t *counts, const uint8_t *syms)
 	return syms + h->n;
 }
 
-void atrac3p_init_tables(void)
+static void build_tables(void)
 {
-	static int done;
-	const uint8_t *x;
-
-	if (done)
-		return;
-	done = 1;
-	x = atrac3p_wl_ct_xlats;
+	const uint8_t *x = atrac3p_wl_ct_xlats;
 	for (int i = 0; i < 4; i++) {
 		x = build(&atrac3p_wl_huff[i], atrac3p_wl_cbs[i], x);
 		x = build(&atrac3p_ct_huff[i], atrac3p_ct_cbs[i], x);
@@ -47,4 +42,9 @@ void atrac3p_init_tables(void)
 	x = atrac3p_tone_xlats;
 	for (int i = 0; i < 7; i++)
 		x = build(&atrac3p_tone_huff[i], atrac3p_tone_cbs[i], x);
+}
+
+void atrac3p_init_tables(void)
+{
+	RUN_ONCE(build_tables);
 }

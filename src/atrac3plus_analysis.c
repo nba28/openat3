@@ -13,6 +13,7 @@
 #include "atrac3plus_analysis.h"
 #include "atrac3plus_tab.h"
 #include "dsp.h"
+#include "once.h"
 
 #define SB 128                  /* samples a subband gets a frame */
 #define PQF_HIST 368            /* filter bank history */
@@ -113,13 +114,10 @@ static float ramp[129];             /* sin(k pi / 128) */
 static double dft_cos[128], dft_sin[128];   /* of 2 pi m / 128 */
 static Mdct mdct;
 
-static void init_tables(void)
+static void build_tables(void)
 {
-	static int ready;
 	float half[2][128];
 
-	if (ready)
-		return;
 	/* the analysis prototype from FFmpeg's synthesis coefficients */
 	for (int r = 0; r < 12; r++)
 		for (int j = 0; j < 32; j++) {
@@ -149,12 +147,11 @@ static void init_tables(void)
 		dft_sin[m] = sin(2 * M_PI * m / 128);
 	}
 	mdct_init(&mdct, SB);
-	ready = 1;
 }
 
 void atrac3plus_analysis_init(A3pAnalysis *a, const A3pConfig *cfg, int block)
 {
-	init_tables();
+	RUN_ONCE(build_tables);
 	memset(a, 0, sizeof(*a));
 	a->cfg = cfg->block[block];
 	a->rate = cfg->rate;

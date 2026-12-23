@@ -17,9 +17,10 @@
 
 #include "atrac3plus_analysis.h"
 #include "dsp.h"
+#include "once.h"
 
 #define W 256                   /* the window F4-F5 */
-#define BINS 129
+#define BINS A3P_TONE_BINS
 
 enum { NEITHER, CONCENTRATED, FLAT };
 
@@ -28,12 +29,8 @@ static int imax_(int a, int b) { return a > b ? a : b; }
 static float sine_table[2048], hann[256], amp_sf_tab[64];
 static double dsin[2048], dcos[2048];
 
-static void init_tables(void)
+static void build_tables(void)
 {
-	static int ready;
-
-	if (ready)
-		return;
 	for (int i = 0; i < 2048; i++) {
 		sine_table[i] = (float)sin(2 * M_PI * i / 2048);
 		dsin[i] = sin(2 * M_PI * i / 2048);
@@ -43,7 +40,11 @@ static void init_tables(void)
 		hann[i] = (1.0f - (float)cos(2 * M_PI * i / 256.0f)) * 0.5f;
 	for (int i = 0; i < 64; i++)
 		amp_sf_tab[i] = exp2f((i - 3) / 4.0f);
-	ready = 1;
+}
+
+static void init_tables(void)
+{
+	RUN_ONCE(build_tables);
 }
 
 /* |X_k|^2 of the 256-point DFT, k = 0..128: an iterative radix-2 FFT. */
@@ -436,11 +437,6 @@ static void search(const SearchCtx *sc, int b, float *s, int p0, int p1, int n, 
 
 /* --- measurements, the decision, the budgets --- */
 
-typedef struct {
-	double e[16], pk_power[16], peakiness[16], pw[16][BINS], total;
-	int pk[16], order[16], kind;
-} ChannelMeasures;
-
 static void sort_desc(const double *v, int *order)
 {
 	for (int i = 0; i < 16; i++) {
@@ -452,7 +448,7 @@ static void sort_desc(const double *v, int *order)
 	}
 }
 
-static void measure(const float (*hist)[A3P_HISTORY][128], ChannelMeasures *m)
+static void measure(const float (*hist)[A3P_HISTORY][128], A3pToneMeasures *m)
 {
 	m->total = 0;
 	for (int b = 0; b < 16; b++) {
@@ -482,7 +478,7 @@ static void measure(const float (*hist)[A3P_HISTORY][128], ChannelMeasures *m)
 }
 
 /* Step 3: a channel's result, 0..3. */
-static int verify(const ChannelMeasures *m, int relaxed)
+static int verify(const A3pToneMeasures *m, int relaxed)
 {
 	double thr = relaxed ? 6 : 30, loud = m->pk_power[m->order[0]];
 
@@ -512,7 +508,7 @@ static int verify(const ChannelMeasures *m, int relaxed)
 
 void atrac3plus_tones(A3pAnalysis *a)
 {
-	static ChannelMeasures cm[2];
+	A3pToneMeasures *cm = a->tone_measures;
 	A3pToneFrame *now = &a->tones[0], *prev = &a->tones[1];
 	A3pToneSet *ts = &now->set;
 	int nch = a->cfg.channels, c = a->cfg.rate_class, stereo = nch == 2, t = a->cfg.t;

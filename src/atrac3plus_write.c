@@ -492,7 +492,7 @@ static int in_range(const int *v, int n, int lo, int hi)
 
 int a3p_put_scalefactors(BitWriter *bw, const A3pBlockCode *b, int ch)
 {
-	static SfRows r;
+	SfRows r;
 	Cheapest cost = { 0, 0 };
 	SfCode best = { 0 }, c;
 	int n = b->used;

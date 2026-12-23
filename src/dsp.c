@@ -4,57 +4,87 @@
  */
 
 #include <math.h>
-#include <stdlib.h>
+#include <string.h>
 
 #include "dsp.h"
 
-int mdct_init(Mdct *m, int n)
+void mdct_init(Mdct *m, int n)
 {
+	memset(m, 0, sizeof(*m));
 	m->n = n;
-	m->basis = malloc(sizeof(float) * 2 * n * n);
-	if (!m->basis)
-		return -1;
-	for (int k = 0; k < n; k++)
-		for (int j = 0; j < 2 * n; j++)
-			m->basis[k * 2 * n + j] = (float)cos(M_PI / n * (j + 0.5 + n / 2.0) * (k + 0.5));
-	return 0;
+	for (int i = 0; i < n / 2; i++) {
+		m->tw_re[i] = cos(M_PI * (8 * i + 1) / (8 * n));
+		m->tw_im[i] = -sin(M_PI * (8 * i + 1) / (8 * n));
+	}
+	for (int i = 0; i < n / 4; i++) {
+		m->fft_re[i] = cos(4 * M_PI * i / n);
+		m->fft_im[i] = -sin(4 * M_PI * i / n);
+	}
+	for (int i = 0; i < n / 2; i++)
+		for (int b = 1; b < n / 2; b <<= 1)
+			m->rev[i] = (uint8_t)(m->rev[i] << 1 | !!(i & b));
 }
 
-void mdct_free(Mdct *m)
+/* X[k] = sum_i u[i] cos(pi/n (i + 1/2)(k + 1/2)), in place, by a complex FFT
+ * of n / 2 points between two rotations. */
+static void dct4(const Mdct *m, double *u)
 {
-	free(m->basis);
-	m->basis = NULL;
+	int n = m->n, h = n / 2;
+	double re[MDCT_MAX / 2], im[MDCT_MAX / 2];
+
+	for (int i = 0; i < h; i++) {
+		double a = u[2 * i], b = u[n - 1 - 2 * i];
+		int r = m->rev[i];
+
+		re[r] = a * m->tw_re[i] - b * m->tw_im[i];
+		im[r] = a * m->tw_im[i] + b * m->tw_re[i];
+	}
+	for (int len = 1; len < h; len <<= 1)
+		for (int i = 0; i < h; i += 2 * len)
+			for (int j = 0, w = 0; j < len; j++, w += h / (2 * len)) {
+				int p = i + j, q = p + len;
+				double tr = re[q] * m->fft_re[w] - im[q] * m->fft_im[w];
+				double ti = re[q] * m->fft_im[w] + im[q] * m->fft_re[w];
+
+				re[q] = re[p] - tr;
+				im[q] = im[p] - ti;
+				re[p] += tr;
+				im[p] += ti;
+			}
+	for (int k = 0; k < h; k++) {
+		u[2 * k] = re[k] * m->tw_re[k] - im[k] * m->tw_im[k];
+		u[n - 1 - 2 * k] = -(re[k] * m->tw_im[k] + im[k] * m->tw_re[k]);
+	}
 }
 
+/* The basis' symmetries fold 2n samples to the n a DCT-IV takes. */
 void mdct_forward(const Mdct *m, const float *in, const float *win, double scale, float *out)
 {
-	int n2 = 2 * m->n;
-	float x[2048];
+	int n = m->n, h = n / 2;
+	double x[2 * MDCT_MAX], u[MDCT_MAX];
 
-	for (int j = 0; j < n2; j++)
-		x[j] = in[j] * win[j];
-	for (int k = 0; k < m->n; k++) {
-		const float *b = m->basis + k * n2;
-		double s = 0;
-
-		for (int j = 0; j < n2; j++)
-			s += x[j] * b[j];
-		out[k] = (float)(s * scale);
+	for (int j = 0; j < 2 * n; j++)
+		x[j] = (double)in[j] * win[j];
+	for (int i = 0; i < h; i++) {
+		u[i] = -x[3 * h - 1 - i] - x[3 * h + i];
+		u[h + i] = x[i] - x[n - 1 - i];
 	}
+	dct4(m, u);
+	for (int k = 0; k < n; k++)
+		out[k] = (float)(u[k] * scale);
 }
 
 void mdct_inverse(const Mdct *m, const float *in, double scale, float *out)
 {
-	int n2 = 2 * m->n;
+	int n = m->n, h = n / 2;
+	double u[MDCT_MAX];
 
-	for (int j = 0; j < n2; j++)
-		out[j] = 0;
-	for (int k = 0; k < m->n; k++) {
-		const float *b = m->basis + k * n2;
-
-		for (int j = 0; j < n2; j++)
-			out[j] += in[k] * b[j];
+	for (int k = 0; k < n; k++)
+		u[k] = in[k] * scale;
+	dct4(m, u);
+	for (int i = 0; i < h; i++) {
+		out[i] = (float)u[h + i];
+		out[n - 1 - i] = (float)-u[h + i];
+		out[3 * h - 1 - i] = out[3 * h + i] = (float)-u[i];
 	}
-	for (int j = 0; j < n2; j++)
-		out[j] = (float)(out[j] * scale);
 }

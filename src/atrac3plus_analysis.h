@@ -112,6 +112,13 @@ typedef struct {
 	int list[A3P_STEP_RECORDS];         /* r's indexes in list order */
 } A3pStepRecords;
 
+/* A channel's tone measurements over one window. */
+#define A3P_TONE_BINS 129
+typedef struct {
+	double e[16], pk_power[16], peakiness[16], pw[16][A3P_TONE_BINS], total;
+	int pk[16], order[16], kind;
+} A3pToneMeasures;
+
 typedef struct {
 	A3pBlockConfig cfg;
 	int rate, reduced;
@@ -135,6 +142,7 @@ typedef struct {
 
 	/* tones: [k] found k frames ago; [4] describes the coded block */
 	A3pToneFrame tones[5];
+	A3pToneMeasures tone_measures[2];       /* this frame's */
 
 	/* gain control */
 	A3pGainState gain[2][16];

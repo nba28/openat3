@@ -10,19 +10,15 @@
 #include <string.h>
 
 #include "atrac3_enc.h"
+#include "once.h"
 
 float atrac3_sf[64];
 const int atrac3_levels[8] = { 0, 1, 2, 3, 4, 7, 15, 31 };
 static int pair_symbol[3][3];   /* selector 1: (a, b) -> mantissa_vlc_tab index */
 static int zero_bits[8];        /* code length of a 0 value (selector 1: a 0 pair) */
 
-void atrac3_enc_init_tables(void)
+static void build_tables(void)
 {
-	static int done;
-
-	if (done)
-		return;
-	done = 1;
 	atrac3_init_tables();
 	for (int i = 0; i < 64; i++)
 		atrac3_sf[i] = (float)pow(2.0, (i - 15) / 3.0);
@@ -30,6 +26,11 @@ void atrac3_enc_init_tables(void)
 		pair_symbol[atrac3_mantissa_vlc_tab[2 * s] + 1][atrac3_mantissa_vlc_tab[2 * s + 1] + 1] = s;
 	for (int sel = 1; sel < 8; sel++)
 		zero_bits[sel] = huff_len(&atrac3_huff[sel - 1], 31);
+}
+
+void atrac3_enc_init_tables(void)
+{
+	RUN_ONCE(build_tables);
 }
 
 /* the smallest i with sf(i) over max; 63 at most. */

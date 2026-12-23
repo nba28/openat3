@@ -24,9 +24,6 @@ typedef struct {
 	float crest[32];
 } History;
 
-struct A3pCoder {
-	History h[MAX_BLOCKS][2];
-};
 
 typedef struct {
 	float x[2048], y[2048];   /* X and Y, adjusted */
@@ -57,6 +54,11 @@ typedef struct {
 	int sigma, spec;          /* the estimate: side and spectrum bits */
 	int order[64], norder, pair[32], npair;
 } Block;
+
+struct A3pCoder {
+	History h[MAX_BLOCKS][2];
+	Block blk[MAX_BLOCKS];   /* the frame at hand */
+};
 
 static float sf(int s)
 {
@@ -1302,7 +1304,7 @@ void atrac3plus_coder_free(A3pCoder *c)
 int atrac3plus_code_frame(A3pCoder *coder, const A3pBlockAnalysis *blocks, int nblocks,
                           uint8_t *frame, int frame_bytes)
 {
-	static Block blk[MAX_BLOCKS];
+	Block *blk = coder->blk;
 	int Bf = 8 * frame_bytes - 2 * nblocks - 3, maxM = 0, given[MAX_BLOCKS], fitted[MAX_BLOCKS];
 	int fixed[MAX_BLOCKS] = { 0 }, fixed_bits = 0, sum_sigma = 0, sum_spec = 0, left, spare;
 	double share[MAX_BLOCKS] = { 0 };

@@ -31,9 +31,21 @@ void huff_from_lens(Huff *h, int n, const uint8_t *lens, int lens_stride,
 void huff_from_counts(Huff *h, const uint8_t counts[12], const uint8_t *syms);
 
 /* Length of the code for sym, 0 if it has none. */
-int huff_len(const Huff *h, int sym);
+static inline int huff_len(const Huff *h, int sym)
+{
+	if (sym < 0 || sym > 255 || h->index[sym] < 0)
+		return 0;
+	return h->len[h->index[sym]];
+}
 /* Writes the code for sym; returns its length or 0 if sym has no code. */
-int huff_put(BitWriter *bw, const Huff *h, int sym);
+static inline int huff_put(BitWriter *bw, const Huff *h, int sym)
+{
+	int len = huff_len(h, sym);
+
+	if (len)
+		bw_put(bw, h->code[h->index[sym]], len);
+	return len;
+}
 /* Reads one code; returns its symbol or -1 on an invalid code. */
 int huff_get(BitReader *br, const Huff *h);
 

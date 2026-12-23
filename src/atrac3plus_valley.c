@@ -16,6 +16,7 @@
 
 #include "atrac3plus_analysis.h"
 #include "dsp.h"
+#include "once.h"
 
 #define SB 128
 
@@ -29,24 +30,26 @@ static long long key(long long cost)
 	return FIX_SIGNED_COSTS ? cost : (long long)(uint32_t)cost;
 }
 
+static double w[16], cs[16][9], sn[16][9];   /* transient()'s window and DFT */
+
+static void build_tables(void)
+{
+	for (int i = 0; i < 16; i++) {
+		w[i] = sin(M_PI * (2 * i + 1) / 32) * sin(M_PI * (2 * i + 1) / 32);
+		for (int k = 0; k < 9; k++) {
+			cs[i][k] = cos(2 * M_PI * i * k / 16);
+			sn[i][k] = sin(2 * M_PI * i * k / 16);
+		}
+	}
+}
+
 /* The transient measure of 16 samples. */
 static double transient(const float *x)
 {
-	static double w[16], cs[16][9], sn[16][9];
-	static int ready;
 	double m[9], tot = 0, l7 = 0, l0 = 0, a1, b1, a2, b2, eps = 1e-8;
 	int zero = 1;
 
-	if (!ready) {
-		for (int i = 0; i < 16; i++) {
-			w[i] = sin(M_PI * (2 * i + 1) / 32) * sin(M_PI * (2 * i + 1) / 32);
-			for (int k = 0; k < 9; k++) {
-				cs[i][k] = cos(2 * M_PI * i * k / 16);
-				sn[i][k] = sin(2 * M_PI * i * k / 16);
-			}
-		}
-		ready = 1;
-	}
+	RUN_ONCE(build_tables);
 	for (int i = 0; i < 16; i++)
 		zero &= x[i] == 0;
 	if (zero)

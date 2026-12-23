@@ -10,21 +10,23 @@
 #include <string.h>
 
 #include "atrac3.h"
+#include "once.h"
 
 Huff atrac3_huff[7];
 
-void atrac3_init_tables(void)
+static void build_tables(void)
 {
-	static int done;
 	const uint8_t (*t)[2] = (const uint8_t (*)[2])atrac3_hufftabs;
 
-	if (done)
-		return;
-	done = 1;
 	for (int i = 0; i < 7; i++) {
 		huff_from_lens(&atrac3_huff[i], atrac3_huff_tab_sizes[i], &t[0][1], 2, &t[0][0], 2);
 		t += atrac3_huff_tab_sizes[i];
 	}
+}
+
+void atrac3_init_tables(void)
+{
+	RUN_ONCE(build_tables);
 }
 
 /* Reads num_codes quantised values; symbols are stored with an offset of 31. */

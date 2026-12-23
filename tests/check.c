@@ -465,7 +465,6 @@ static void check_atrac3_transform(void)
 	/* algorithm 0's 0.99987 scale limits this to ~78 dB */
 	CHECK(snr(x + 1024, out + DELAY + 1024, (FRAMES - 3) * 1024) > 60);
 	atrac3_enc_free(e);
-	mdct_free(&m);
 	free(x);
 	free(out);
 }
@@ -569,7 +568,6 @@ static void check_atrac3plus_transform(int channels, int kbps)
 		CHECK(snr(x[ch] + 2048, out[ch] + 2048 + ATRAC3P_DELAY, (FRAMES - 3) * 2048) > 60);
 		free(out[ch]);
 	}
-	mdct_free(&m);
 	free(x[0]);
 	free(x[1]);
 }
@@ -913,6 +911,39 @@ static void check_tool(void)
 	remove(out);
 }
 
+/* The fast MDCT against its definition, both ways. */
+static void check_mdct(void)
+{
+	for (int n = 128; n <= 256; n *= 2) {
+		float x[512], w[512], y[256], z[512];
+		double worst = 0;
+		Mdct m;
+
+		mdct_init(&m, n);
+		for (int j = 0; j < 2 * n; j++) {
+			x[j] = (float)(1000 * sin(j * j * 0.37));
+			w[j] = (float)sin(M_PI * (j + 0.5) / (2 * n));
+		}
+		mdct_forward(&m, x, w, 1.0 / 64, y);
+		mdct_inverse(&m, x, 1.0 / 64, z);
+		for (int k = 0; k < n; k++) {
+			double s = 0;
+
+			for (int j = 0; j < 2 * n; j++)
+				s += (double)x[j] * w[j] * cos(M_PI / n * (j + 0.5 + n / 2.0) * (k + 0.5));
+			worst = fmax(worst, fabs(s / 64 - y[k]));
+		}
+		for (int j = 0; j < 2 * n; j++) {
+			double s = 0;
+
+			for (int k = 0; k < n; k++)
+				s += x[k] * cos(M_PI / n * (j + 0.5 + n / 2.0) * (k + 0.5));
+			worst = fmax(worst, fabs(s / 64 - z[j]));
+		}
+		CHECK(worst < 1e-4);
+	}
+}
+
 /* A joint-stereo frame larger than the parser's buffer is refused. */
 static void check_parser_bounds(void)
 {
@@ -937,6 +968,7 @@ int main(int argc, char **argv)
 	check_wav();
 	check_container();
 	check_oma();
+	check_mdct();
 	check_atrac3_transform();
 	check_atrac3plus_transform(1, 48);
 	check_atrac3plus_transform(2, 320);

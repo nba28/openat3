@@ -28,7 +28,17 @@ typedef struct {
 /* Clears buf. A writer of size 0 only counts bits. */
 void bw_init(BitWriter *bw, uint8_t *buf, size_t size);
 /* Writes the low n bits of val, 0 <= n <= 32. */
-void bw_put(BitWriter *bw, uint32_t val, int n);
+static inline void bw_put(BitWriter *bw, uint32_t val, int n)
+{
+	if (bw->pos + n > bw->size * 8) {
+		bw->overflow = 1;
+		bw->pos += n;
+		return;
+	}
+	for (int i = n - 1; i >= 0; i--, bw->pos++)
+		if (val >> i & 1)
+			bw->buf[bw->pos >> 3] |= 0x80 >> (bw->pos & 7);
+}
 
 void br_init(BitReader *br, const uint8_t *buf, size_t size);
 /* Reads n bits, 0 <= n <= 32; reads past the end give 0 bits. */
