@@ -84,8 +84,9 @@ jobs:
           bin=$(ls bin/openat3*)
           "$python" tests/shipped.py encode "$PWD/$bin" "files-${{ matrix.name }}"
           if [ ${{ matrix.name }} = macos-universal ]; then
-            # the Intel half: this error exits with 1, which pipefail would take for a failure
-            { arch -x86_64 bin/openat3 -e -br 132 none.wav none.at3 2>&1 || true; } | tee /dev/stderr | grep -q "cannot open file"
+            # the Intel half; a missing input makes it exit with 1
+            message=$(arch -x86_64 bin/openat3 -e -br 132 none.wav none.at3 2>&1) || true
+            [[ $message == *"cannot open file"* ]]
           fi
         env: {PYTHONUTF8: "1"}
       - uses: actions/upload-artifact@v7
