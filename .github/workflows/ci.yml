@@ -77,14 +77,15 @@ jobs:
       - uses: actions/download-artifact@v8
         with: {name: "openat3-${{ matrix.name }}"}
       - run: |
-          mkdir bin && cd bin
-          if [ -f ../openat3-*.zip ]; then unzip ../openat3-*.zip; else tar -xzf ../openat3-*.tar.gz; fi
+          mkdir bin
+          if [ -f openat3-*.zip ]; then python -m zipfile -e openat3-*.zip bin; else tar -xzf openat3-*.tar.gz -C bin; fi
       - run: |
           python=$(command -v python3 || command -v python)
           bin=$(ls bin/openat3*)
           "$python" tests/shipped.py encode "$PWD/$bin" "files-${{ matrix.name }}"
           if [ ${{ matrix.name }} = macos-universal ]; then
-            arch -x86_64 bin/openat3 -e -br 132 none.wav none.at3 2>&1 | grep -q "cannot open file"
+            # the Intel half: this error exits with 1, which pipefail would take for a failure
+            { arch -x86_64 bin/openat3 -e -br 132 none.wav none.at3 2>&1 || true; } | tee /dev/stderr | grep -q "cannot open file"
           fi
         env: {PYTHONUTF8: "1"}
       - uses: actions/upload-artifact@v7

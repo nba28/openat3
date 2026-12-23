@@ -46,8 +46,9 @@ players built on it, such as mpv and VLC.
 | MiniDisc | ATRAC3 at 132 or 66 kbps stereo | The bitstream of LP2 and LP4. A transfer tool has to write it to the disc |
 
 > [!NOTE]
-> The output has been checked with FFmpeg's decoders, but not yet on a real PSP, Walkman or MiniDisc player. If you try
-> it on one, please [open an issue](https://github.com/nba28/openat3/issues) and say how it went.
+> LP2 and LP4 tracks play on a real MiniDisc recorder, a Sony MZ-N1. Everything else has been checked with FFmpeg's
+> decoders, but not yet on a real PSP, Walkman or Hi-MD player. If you try it on one, please
+> [open an issue](https://github.com/nba28/openat3/issues) and say how it went.
 
 ## Building
 
