@@ -159,7 +159,7 @@ int atrac3_parse_frame(const uint8_t *frame, const At3Format *fmt, Params *ps)
 	if (!fmt->joint_stereo) {
 		for (int ch = 0; ch < fmt->channels; ch++) {
 			int n = size / fmt->channels;
-			char pre[8];
+			char pre[16];
 
 			snprintf(pre, sizeof(pre), "ch%d.", ch);
 			oa3_br_init(&br, frame + ch * n, n);

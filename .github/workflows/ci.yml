@@ -17,7 +17,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
-      - run: make -j4 CC="cc -Werror" all check
+      - run: make -k -j4 CC="cc -Werror" all check
       - run: make -j4 threads
       - run: make -j4 sanitize
       - run: make -j4 fuzz
