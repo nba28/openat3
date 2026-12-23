@@ -317,7 +317,7 @@ int atrac3_alloc1(A3Unit *u, float *spec, const float *pspec, const A3Gain gain[
 {
 	Alloc1 a;
 	int groups, more_bits = 0, swing = 0, peak, F, maxSP = 0, dist;
-	int ceiling, key[32], order[32], n;
+	int ceiling, key[32] = { 0 }, order[32], n;
 	double ratio, off = 2, step = 4;
 
 	memset(u, 0, sizeof(*u));
