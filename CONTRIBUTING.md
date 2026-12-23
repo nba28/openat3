@@ -3,7 +3,7 @@
 Bug reports, listening impressions, results from real devices and code are all welcome. Open an
 [issue](https://github.com/nba28/openat3/issues) or a pull request.
 
-## Help it sound better than Sony's encoder
+## Help make it the best-sounding ATRAC encoder
 
 Today's quality is the starting point, not the limit. The file format fixes how a file is decoded, but not how an
 encoder decides where to spend its bits, so better decisions give better sound at the same bitrate, on the same players.

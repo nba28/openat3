@@ -171,8 +171,9 @@ and are credited where they are used.
 
 ## Contributing
 
-**openat3 can sound better than Sony's encoder, and you can help get it there.** The `stock` branch stays
-stable; the `experimental` branch is open to anything that sounds better at the same bitrate.
+**The goal is the best-sounding ATRAC encoder there is, and you can help get it there.** ATRAC's format leaves the
+encoder free to decide where the bits go, so there is room to improve on every encoder made so far, including the
+original ones. The `stock` branch stays stable; the `experimental` branch is open to anything that sounds better at the same bitrate.
 [CONTRIBUTING.md](CONTRIBUTING.md) says where to start and how to show that a change helps. Bug reports and results from
 real devices are just as welcome.
 
