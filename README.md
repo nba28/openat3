@@ -34,6 +34,9 @@ build/openat3 -e -br 256 -title "Song" -artist "Artist" song.wav song.oma
 ffplay song.at3
 ```
 
+The Mac program isn't signed with an Apple developer account, so macOS blocks a copy downloaded in a browser. In the
+folder you unpacked it to, run `xattr -d com.apple.quarantine openat3` once.
+
 You only need FFmpeg to convert other formats to WAV and to listen to the result. It decodes both formats, and so do
 players built on it, such as mpv and VLC.
 
