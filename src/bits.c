@@ -7,7 +7,7 @@
 
 #include "bits.h"
 
-void bw_init(BitWriter *bw, uint8_t *buf, size_t size)
+void oa3_bw_init(BitWriter *bw, uint8_t *buf, size_t size)
 {
 	if (size)
 		memset(buf, 0, size);
@@ -17,7 +17,7 @@ void bw_init(BitWriter *bw, uint8_t *buf, size_t size)
 	bw->overflow = 0;
 }
 
-void br_init(BitReader *br, const uint8_t *buf, size_t size)
+void oa3_br_init(BitReader *br, const uint8_t *buf, size_t size)
 {
 	br->buf = buf;
 	br->size = size;
@@ -25,7 +25,7 @@ void br_init(BitReader *br, const uint8_t *buf, size_t size)
 	br->overrun = 0;
 }
 
-uint32_t br_get(BitReader *br, int n)
+uint32_t oa3_br_get(BitReader *br, int n)
 {
 	uint32_t v = 0;
 
@@ -39,12 +39,12 @@ uint32_t br_get(BitReader *br, int n)
 	return v;
 }
 
-int32_t br_sget(BitReader *br, int n)
+int32_t oa3_br_sget(BitReader *br, int n)
 {
-	return n ? sign_extend(br_get(br, n), n) : 0;
+	return n ? sign_extend(oa3_br_get(br, n), n) : 0;
 }
 
-size_t br_left(const BitReader *br)
+size_t oa3_br_left(const BitReader *br)
 {
 	return br->pos < br->size * 8 ? br->size * 8 - br->pos : 0;
 }

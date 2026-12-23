@@ -1374,7 +1374,7 @@ int atrac3plus_code_frame(A3pCoder *coder, const A3pBlockAnalysis *blocks, int n
 		}
 	}
 
-	bw_init(&bw, frame, frame_bytes);
+	oa3_bw_init(&bw, frame, frame_bytes);
 	bw_put(&bw, 0, 1);
 	for (int i = 0; i < nblocks; i++) {
 		bw_put(&bw, blk[i].stereo ? 1 : 0, 2);

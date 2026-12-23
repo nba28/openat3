@@ -36,7 +36,7 @@ extern const float atrac3_qmf_48tap_half[24];
 extern Huff atrac3_huff[7];
 void atrac3_init_tables(void);
 
-/* Parses one frame (fmt->block_align bytes) into ps. Returns 0, or -1 if
+/* Parses one frame (fmt->frame_bytes bytes) into ps. Returns 0, or -1 if
  * the frame is invalid. */
 int atrac3_parse_frame(const uint8_t *frame, const At3Format *fmt, Params *ps);
 
@@ -45,7 +45,7 @@ int atrac3_parse_frame(const uint8_t *frame, const At3Format *fmt, Params *ps);
 typedef struct Atrac3Enc Atrac3Enc;
 
 Atrac3Enc *atrac3_enc_new(const At3Format *fmt);
-/* Returns 1 with block_align bytes in out, or 0 when no frame comes out. */
+/* Returns 1 with frame_bytes bytes in out, or 0 when no frame comes out. */
 int atrac3_enc_block(Atrac3Enc *e, const float *const *in, uint8_t *out);
 void atrac3_enc_free(Atrac3Enc *e);
 

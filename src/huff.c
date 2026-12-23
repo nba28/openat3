@@ -8,7 +8,7 @@
 
 #include "huff.h"
 
-void huff_from_lens(Huff *h, int n, const uint8_t *lens, int lens_stride,
+void oa3_huff_from_lens(Huff *h, int n, const uint8_t *lens, int lens_stride,
                     const uint8_t *syms, int syms_stride)
 {
 	uint32_t code = 0;   /* left-aligned in 16 bits */
@@ -34,7 +34,7 @@ void huff_from_lens(Huff *h, int n, const uint8_t *lens, int lens_stride,
 	}
 }
 
-void huff_from_counts(Huff *h, const uint8_t counts[12], const uint8_t *syms)
+void oa3_huff_from_counts(Huff *h, const uint8_t counts[12], const uint8_t *syms)
 {
 	uint8_t lens[256];
 	int n = 0;
@@ -42,15 +42,15 @@ void huff_from_counts(Huff *h, const uint8_t counts[12], const uint8_t *syms)
 	for (int len = 1; len <= 12; len++)
 		for (int i = 0; i < counts[len - 1]; i++)
 			lens[n++] = len;
-	huff_from_lens(h, n, lens, 1, syms, 1);
+	oa3_huff_from_lens(h, n, lens, 1, syms, 1);
 }
 
-int huff_get(BitReader *br, const Huff *h)
+int oa3_huff_get(BitReader *br, const Huff *h)
 {
 	uint32_t code = 0;
 
 	for (int len = 1; len <= 16; len++) {
-		code = code << 1 | br_get(br, 1);
+		code = code << 1 | oa3_br_get(br, 1);
 		if (h->count[len] && code - h->first[len] < (uint32_t)h->count[len])
 			return h->sym[h->first_index[len] + code - h->first[len]];
 	}

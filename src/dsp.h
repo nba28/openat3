@@ -23,10 +23,10 @@ typedef struct {
 	uint8_t rev[MDCT_MAX / 2];                           /* k's bits reversed */
 } Mdct;
 
-void mdct_init(Mdct *m, int n);
+void oa3_mdct_init(Mdct *m, int n);
 /* out[k] = scale * sum_j in[j] win[j] basis(j, k) */
-void mdct_forward(const Mdct *m, const float *in, const float *win, double scale, float *out);
+void oa3_mdct_forward(const Mdct *m, const float *in, const float *win, double scale, float *out);
 /* out[j] = scale * sum_k in[k] basis(j, k), j < 2n */
-void mdct_inverse(const Mdct *m, const float *in, double scale, float *out);
+void oa3_mdct_inverse(const Mdct *m, const float *in, double scale, float *out);
 
 #endif

@@ -1,0 +1,117 @@
+name: CI
+on:
+  push:
+    branches: [stock, experimental]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: make -j4 CC="cc -Werror" all check
+      - run: make -j4 threads
+      - run: make -j4 sanitize
+      - run: make -j4 fuzz
+
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: CFLAGS="-O2 -arch arm64 -arch x86_64 -mmacosx-version-min=11.0" make -j4 build/openat3
+      - run: |
+          mkdir out && cp build/openat3 LICENSE README.md out/
+          tar -czf openat3-macos-universal.tar.gz -C out .
+      - uses: actions/upload-artifact@v7
+        with: {name: openat3-macos-universal, path: openat3-macos-universal.tar.gz}
+
+  build:
+    strategy:
+      matrix:
+        include:
+          - {target: x86_64-linux-musl, name: linux-x64}
+          - {target: aarch64-linux-musl, name: linux-arm64}
+          - {target: x86_64-windows-gnu, name: windows-x64, res: packaging/windows.rc}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 -m venv zig && zig/bin/pip install ziglang==0.17.1
+      - run: |
+          Z="$PWD/zig/bin/python -m ziglang"
+          CFLAGS="-O2 -s" make -j4 CC="$Z cc -target ${{ matrix.target }}" AR="$Z ar" RES="${{ matrix.res }}" build/openat3
+          mkdir out && cp LICENSE README.md out/
+          if [ ${{ matrix.name }} = windows-x64 ]; then
+            cp build/openat3 out/openat3.exe
+            (cd out && zip -r ../openat3-${{ matrix.name }}.zip .)
+          else
+            cp build/openat3 out/
+            tar -czf openat3-${{ matrix.name }}.tar.gz -C out .
+          fi
+      - uses: actions/upload-artifact@v7
+        with: {name: "openat3-${{ matrix.name }}", path: "openat3-${{ matrix.name }}.*"}
+
+  # the files people download, on the systems they are for
+  run-builds:
+    needs: [build, build-macos]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-latest, name: linux-x64}
+          - {os: ubuntu-24.04-arm, name: linux-arm64}
+          - {os: windows-latest, name: windows-x64}
+          - {os: macos-latest, name: macos-universal}
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run: {shell: bash}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: {name: "openat3-${{ matrix.name }}"}
+      - run: |
+          mkdir bin && cd bin
+          if [ -f ../openat3-*.zip ]; then unzip ../openat3-*.zip; else tar -xzf ../openat3-*.tar.gz; fi
+      - run: |
+          python=$(command -v python3 || command -v python)
+          bin=$(ls bin/openat3*)
+          "$python" tests/shipped.py encode "$PWD/$bin" "files-${{ matrix.name }}"
+          if [ ${{ matrix.name }} = macos-universal ]; then
+            arch -x86_64 bin/openat3 -e -br 132 none.wav none.at3 2>&1 | grep -q "cannot open file"
+          fi
+        env: {PYTHONUTF8: "1"}
+      - uses: actions/upload-artifact@v7
+        with: {name: "files-${{ matrix.name }}", path: "files-${{ matrix.name }}"}
+
+  decode:
+    needs: run-builds
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update -q && sudo apt-get install -qy ffmpeg
+      - uses: actions/download-artifact@v8
+        with: {pattern: "files-*"}
+      - run: for d in files-*; do python3 tests/shipped.py verify "$d"; done
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [test, decode]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with: {pattern: "openat3-*", merge-multiple: true}
+      - run: |
+          sha256sum openat3-* > SHA256SUMS
+          gh release create "${{ github.ref_name }}" --repo "${{ github.repository }}" --prerelease \
+            --title "openat3 ${{ github.ref_name }}" --generate-notes openat3-* SHA256SUMS
+        env:
+          GH_TOKEN: ${{ github.token }}

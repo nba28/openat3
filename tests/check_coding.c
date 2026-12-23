@@ -167,11 +167,11 @@ static void check_writer(void)
 		int bits, ncs, ok = 1;
 
 		random_block(&b);
-		bw_init(&bw, buf, sizeof(buf));
+		oa3_bw_init(&bw, buf, sizeof(buf));
 		bits = a3p_put_block(&bw, &b);
 		a3p_put_block(&cnt, &b);
 		ok &= !bw.overflow && bits == (int)bw.pos && cnt.pos == bw.pos;
-		br_init(&br, buf, sizeof(buf));
+		oa3_br_init(&br, buf, sizeof(buf));
 		ok &= !atrac3plus_parse_unit(&br, b.nch, &u) && (int)br.pos == bits;
 		ok &= u.nq == b.nq && u.used_qu == b.used && (!b.used || u.use_full_table == b.full_table);
 		ncs = a3p_subbands(b.used);
@@ -341,10 +341,10 @@ static void check_alloc(void)
 				random_analysis(&a[i], cases[n].mode[i], cases[n].cls[i], cases[n].units[i],
 				                cases[n].is[i], 44100, 0);
 			ok = !atrac3plus_code_frame(coder, a, cases[n].nblocks, frame, cases[n].bytes);
-			br_init(&br, frame, cases[n].bytes);
-			ok &= br_get(&br, 1) == 0;
+			oa3_br_init(&br, frame, cases[n].bytes);
+			ok &= oa3_br_get(&br, 1) == 0;
 			for (int i = 0; i < cases[n].nblocks && ok; i++) {
-				ok &= (int)br_get(&br, 2) == a[i].channels - 1;
+				ok &= (int)oa3_br_get(&br, 2) == a[i].channels - 1;
 				ok &= !atrac3plus_parse_unit(&br, a[i].channels, &u) && !u.mute;
 				if (n == 3 && f > 1)
 					for (int k = 0; k < 2048; k++) {
@@ -359,7 +359,7 @@ static void check_alloc(void)
 						snr_err += (v - a[i].ch[0].spec[k]) * (v - a[i].ch[0].spec[k]);
 					}
 			}
-			ok &= br_get(&br, 2) == 3 && !br.overrun;
+			ok &= oa3_br_get(&br, 2) == 3 && !br.overrun;
 			if (!ok && bad++ < 5)
 				fprintf(stderr, "allocation check failed: case %zu frame %d\n", n, f);
 		}
@@ -407,15 +407,15 @@ static void check_formats(void)
 				                fmts[n].rate, fmts[n].reduced);
 			}
 			ok = !atrac3plus_code_frame(coder, a, cfg.nblocks, frame, cfg.frame_bytes);
-			br_init(&br, frame, cfg.frame_bytes);
-			ok &= br_get(&br, 1) == 0;
+			oa3_br_init(&br, frame, cfg.frame_bytes);
+			ok &= oa3_br_get(&br, 1) == 0;
 			for (int i = 0; i < cfg.nblocks && ok; i++) {
-				ok &= (int)br_get(&br, 2) == a[i].channels - 1;
+				ok &= (int)oa3_br_get(&br, 2) == a[i].channels - 1;
 				ok &= !atrac3plus_parse_unit(&br, a[i].channels, &u) && !u.mute;
 				if (fmts[n].reduced)
 					restricted &= !u.use_full_table && u.ch[0].wl_mode != 1 && u.ch[0].wl_mode != 2;
 			}
-			ok &= br_get(&br, 2) == 3 && !br.overrun;
+			ok &= oa3_br_get(&br, 2) == 3 && !br.overrun;
 			if (!ok && bad++ < 5)
 				fprintf(stderr, "format check failed: %d Hz %d ch %d kbps%s, frame %d\n",
 				        fmts[n].rate, fmts[n].channels, fmts[n].kbps, fmts[n].reduced ? " R" : "", f);

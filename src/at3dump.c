@@ -17,7 +17,7 @@
 
 static int parse(const At3File *f, uint32_t i, Params *ps)
 {
-	const uint8_t *frame = f->data + (size_t)i * f->fmt.block_align;
+	const uint8_t *frame = f->data + (size_t)i * f->fmt.frame_bytes;
 
 	return f->fmt.atrac3plus ? atrac3plus_parse_frame(frame, &f->fmt, ps)
 	                         : atrac3_parse_frame(frame, &f->fmt, ps);
@@ -42,7 +42,7 @@ static int dump(const char *path)
 		return 1;
 	printf("%s: %s, %d channel(s), %d kbps, %d bytes a frame%s, %u frames, %u samples (fact %u)",
 	       path, f.fmt.atrac3plus ? "ATRAC3plus" : "ATRAC3", f.fmt.channels, f.fmt.kbps,
-	       f.fmt.block_align, f.fmt.joint_stereo ? ", joint stereo" : "", f.frames,
+	       f.fmt.frame_bytes, f.fmt.joint_stereo ? ", joint stereo" : "", f.frames,
 	       f.samples, f.fact_delay);
 	if (f.loop.on)
 		printf(", loop %u-%u", f.loop.start, f.loop.end);
@@ -51,7 +51,7 @@ static int dump(const char *path)
 		int r = parse(&f, i, &ps);
 
 		printf("frame %u%s\n", i, r ? " INVALID" : "");
-		params_print(stdout, &ps);
+		oa3_params_print(stdout, &ps);
 		bad += r != 0;
 	}
 	at3_free(&f);
@@ -70,7 +70,7 @@ static int compare(const char *pa, const char *pb)
 	if (open_at3(pa, &fa) || open_at3(pb, &fb))
 		return 1;
 	if (fa.fmt.atrac3plus != fb.fmt.atrac3plus || fa.fmt.channels != fb.fmt.channels ||
-	    fa.fmt.block_align != fb.fmt.block_align) {
+	    fa.fmt.frame_bytes != fb.fmt.frame_bytes) {
 		fprintf(stderr, "at3dump: %s and %s differ in format\n", pa, pb);
 		return 1;
 	}
@@ -79,7 +79,7 @@ static int compare(const char *pa, const char *pb)
 		int ra = parse(&fa, i, &a), rb = parse(&fb, i, &b);
 
 		bad += ra || rb;
-		agree_frame(&ag, &a, &b);
+		oa3_agree_frame(&ag, &a, &b);
 	}
 	printf("%-22s %10s %10s %7s\n", "parameter", "agree", "of", "%");
 	for (int i = 0; i < ag.n; i++) {

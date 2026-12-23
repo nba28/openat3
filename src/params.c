@@ -8,12 +8,12 @@
 
 #include "params.h"
 
-void params_clear(Params *ps)
+void oa3_params_clear(Params *ps)
 {
 	ps->n = ps->used = 0;
 }
 
-void params_add(Params *ps, const int *v, int n, const char *name, ...)
+void oa3_params_add(Params *ps, const int *v, int n, const char *name, ...)
 {
 	Param *p;
 	va_list ap;
@@ -30,7 +30,7 @@ void params_add(Params *ps, const int *v, int n, const char *name, ...)
 	ps->used += n;
 }
 
-void params_print(FILE *f, const Params *ps)
+void oa3_params_print(FILE *f, const Params *ps)
 {
 	for (int i = 0; i < ps->n; i++) {
 		const Param *p = &ps->p[i];
@@ -76,7 +76,7 @@ static void count(Agreement *ag, const Params *a, const Param *pa, const Params 
 			s->match += a->pool[pa->off + j] == b->pool[pb->off + j];
 }
 
-void agree_frame(Agreement *ag, const Params *a, const Params *b)
+void oa3_agree_frame(Agreement *ag, const Params *a, const Params *b)
 {
 	for (int i = 0; i < a->n; i++)
 		count(ag, a, &a->p[i], b);

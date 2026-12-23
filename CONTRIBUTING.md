@@ -33,19 +33,16 @@ For a sound quality change, please:
 
 ## Make it easier to use in other software
 
-openat3 should be an easy choice for any program that writes ATRAC3 or ATRAC3plus. The main gaps today:
-
-- accepting atracdenc's command line, so that programs calling it need no changes
-- ready-made builds for Windows, macOS and Linux
-- a WebAssembly package for browser-based programs
-- a library interface
+openat3 should be an easy choice for any program that writes ATRAC3 or ATRAC3plus. There is a library, ready-made
+programs and [a guide](docs/INTEGRATING.md). Bindings for other languages and a WebAssembly package for browsers don't
+exist yet.
 
 If you maintain such a program, an issue saying what you need helps a lot. So do reports from real MiniDisc recorders,
 PSPs and Walkmans: device model, bitrate, and whether it played.
 
 ## Before you send code
 
-- Run `make check`, and `make sanitize` if you touched parsing or memory handling.
+- Run `make check`, `make threads` if you touched shared tables, and `make sanitize` if you touched parsing or memory handling.
 - Plain C11, no new dependencies, no compiler warnings.
 - **Contributions must be your own work.** Do not submit code, tables or text taken from Sony software or SDKs, or from
   disassembly or decompilation of them.

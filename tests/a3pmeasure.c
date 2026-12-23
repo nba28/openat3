@@ -99,7 +99,7 @@ int main(int argc, char **argv)
 		fprintf(stderr, "usage: a3pmeasure [-v] in.wav ref.at3\n");
 		return 2;
 	}
-	if ((err = wav_read(argv[1], &wav)) || (err = at3_read(argv[2], &ref))) {
+	if ((err = oa3_wav_read(argv[1], &wav)) || (err = at3_read(argv[2], &ref))) {
 		fprintf(stderr, "a3pmeasure: %s\n", err);
 		return 1;
 	}
@@ -125,7 +125,7 @@ int main(int argc, char **argv)
 			}
 		atrac3plus_analysis_frame(&a, xp);
 		if (j < A3P_ANALYSIS_DELAY ||
-		    atrac3plus_parse_frame(ref.data + (j - A3P_ANALYSIS_DELAY) * ref.fmt.block_align,
+		    atrac3plus_parse_frame(ref.data + (j - A3P_ANALYSIS_DELAY) * ref.fmt.frame_bytes,
 		                           &ref.fmt, &ps))
 			continue;
 		nq = get(&ps, &n, "nq");
@@ -213,7 +213,7 @@ int main(int argc, char **argv)
 	}
 	for (int m = 0; m < M; m++)
 		printf("%-18s %8ld %8ld\n", names[m], agree[m], total[m]);
-	wav_free(&wav);
+	oa3_wav_free(&wav);
 	at3_free(&ref);
 	return 0;
 }

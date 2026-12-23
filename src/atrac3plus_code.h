@@ -75,7 +75,7 @@ static inline BitWriter a3p_counter(void)
 {
 	BitWriter bw;
 
-	bw_init(&bw, NULL, 0);
+	oa3_bw_init(&bw, NULL, 0);
 	return bw;
 }
 

@@ -11,9 +11,14 @@ games and homebrew, or tagged `.oma` files for Sony's network players.
 - **On par with a reference encoder in SNR** at the same bitrate, measured on 8 test signals ([numbers](#quality)).
 - **Seamless loops** in `.at3`, by sample position or over the whole file ([how](#loops-at3)).
 - **Tags in any script** in `.oma`: title, artist, album, genre and track number.
-- **Small and self-contained:** plain C and a Makefile, no libraries to install.
+- **Easy to build in:** a C library with one header and no dependencies ([guide](docs/INTEGRATING.md)).
+- **Fast and light:** a 10-minute song takes 2 seconds at 132 kbps and 16 at 256 on an Apple silicon Mac, in 3 MB of
+  memory.
 
 ## Quick start
+
+Download the program for Windows, macOS or Linux from the [releases](https://github.com/nba28/openat3/releases), or build
+it:
 
 ```sh
 git clone https://github.com/nba28/openat3.git
@@ -47,15 +52,16 @@ players built on it, such as mpv and VLC.
 ## Building
 
 ```sh
-make            # build/openat3, build/at3dump, build/wavcmp
+make            # build/openat3, build/libopenat3.a, build/at3dump, build/wavcmp
+make lib        # only the library
 make check      # the tests
+make threads    # several encoders at once under ThreadSanitizer
 make sanitize   # the tests built with AddressSanitizer/UBSan (its corpus run needs the reference encodes)
 make fuzz       # mutated WAV and .at3 files through the sanitizer build (FUZZ=cases, default 300)
 ```
 
-Plain C11 and libm, with a Makefile for any `cc`. It is developed on macOS, and also builds for Linux, Windows (MinGW) and
-WebAssembly (WASI). The tests have run on Apple silicon and Intel builds, and the Windows and WebAssembly builds have
-encoded test files; the Linux build has not been run yet. Files can differ slightly between processors, because
+Plain C11 and libm, with a Makefile for any `cc`. Every change is built and tested on Linux (Intel and ARM), macOS and
+Windows (MinGW). Files can differ slightly between processors, because
 floating-point rounding does; the quality is the same.
 
 ## Usage
@@ -75,6 +81,7 @@ picks the codec:
 
 - `-br` defaults to 128 (ATRAC3plus). Run `openat3` with no arguments to list the formats.
 - Use ATRAC3 when the player needs it (MiniDisc, older software); PSP and later players take either.
+- The output can't be the input file itself.
 - Input: a 44,100 Hz mono or stereo WAV of at least 6144 samples, in 8/16/24/32-bit integer or 32/64-bit float PCM. Other
   sample rates are refused, so resample first (`-ar 44100` above). Malformed files are refused too. A file cut short inside
   its data is encoded as far as it goes, with a warning.
@@ -106,20 +113,20 @@ would play it, so the frames around the jump overlap seamlessly.
 
 ## Using it in other software
 
-These programs can run any encoder that takes `-e -br KBPS in.wav out`, as openat3 does:
+- **In your own program:** a C library with one header, [`openat3.h`](include/openat3.h). Give it samples, get frames or
+  a whole file back.
+- **As a separate process:** the command-line program above.
+
+[The integration guide](docs/INTEGRATING.md) has working examples of both, MiniDisc formats, and what changes when
+coming from atracdenc.
+
+Two programs already run encoders with openat3's command line. The commands have been checked, but not yet the programs
+themselves:
 
 | Program | Where to choose openat3 | Modes |
 |---|---|---|
 | [ElectronWMD](https://github.com/asivery/ElectronWMD) | The local encoder's "psp_at3tool Path" | LP2, LP4, 105 kbps and ATRAC3plus |
 | [NetMD Wizard](https://github.com/Jo2003/cd2netmd_gui) | The alternate encoder (at3tool) in the settings | LP2 and LP4 |
-
-The commands they run have been checked with openat3, but not yet the programs themselves.
-
-openat3 is **not yet a drop-in replacement for [atracdenc](https://github.com/dcherednik/atracdenc)**. Programs with
-atracdenc built in, such as [Web MiniDisc Pro](https://github.com/asivery/webminidisc) and
-[Platinum MD](https://github.com/gavinbenda/platinum-md), need changes first: the command line is different, and openat3's
-`.oma` files start with a tag block that atracdenc's don't have. For new code, `.at3` is the easy one to read: a RIFF/WAVE
-file whose `data` chunk holds the frames. openat3 doesn't encode ATRAC1, MiniDisc's SP mode.
 
 ## Quality
 

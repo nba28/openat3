@@ -9,6 +9,7 @@
  * follow as in .at3. The header follows FFmpeg's OMA muxer.
  */
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -119,17 +120,16 @@ int oma_tags_ok(const OmaTags *tags)
 	return !b.bad;
 }
 
-int oma_write_header(FILE *f, const At3Format *fmt, uint32_t samples, const OmaTags *tags)
+uint8_t *oma_header(const At3Format *fmt, uint32_t samples, const OmaTags *tags, size_t *out_size)
 {
 	static const OmaTags none;
 	Buf b = { NULL, 0, 0, 0 };
 	char num[24];
 	uint8_t ea3[96] = { 'E', 'A', '3', 1, 0, 96, 0xFF, 0xFF };
 	uint32_t params, size;
-	int bad;
 
 	if (!oma_format_ok(fmt))
-		return -1;
+		return NULL;
 	if (!tags)
 		tags = &none;
 
@@ -146,24 +146,28 @@ int oma_write_header(FILE *f, const At3Format *fmt, uint32_t samples, const OmaT
 	frame(&b, "TXXX", "OMG_TIT2S", tags->title);
 	snprintf(num, sizeof(num), "%lu", (unsigned long)((uint64_t)samples * 1000 / 44100));
 	frame(&b, "TLEN", NULL, num);
-	while (!b.bad && b.n % 16)   /* the block padded to 16 bytes, as Sony's */
+	while (!b.bad && b.n % 16)   /* the block padded to 16 bytes, as existing files */
 		add(&b, "", 1);
 	size = (uint32_t)(b.n - 10);
 	if (b.bad || size >= 1u << 28) {   /* the size field is 28 bits */
 		free(b.p);
-		return -1;
+		return NULL;
 	}
 	for (int i = 0; i < 4; i++)   /* synchsafe: 7 bits a byte */
 		b.p[6 + i] = (size >> (21 - 7 * i)) & 0x7F;
 
 	if (fmt->atrac3plus)   /* sample rate code 1: 44.1 kHz */
-		params = 1u << 24 | 1u << 13 | (uint32_t)fmt->channels << 10 | (uint32_t)(fmt->block_align / 8 - 1);
+		params = 1u << 24 | 1u << 13 | (uint32_t)fmt->channels << 10 | (uint32_t)(fmt->frame_bytes / 8 - 1);
 	else
-		params = 0u << 24 | (uint32_t)fmt->joint_stereo << 17 | 1u << 13 | (uint32_t)(fmt->block_align / 8);
+		params = 0u << 24 | (uint32_t)fmt->joint_stereo << 17 | 1u << 13 | (uint32_t)(fmt->frame_bytes / 8);
 	for (int i = 0; i < 4; i++)
 		ea3[32 + i] = (uint8_t)(params >> (24 - 8 * i));
 
-	bad = fwrite(b.p, 1, b.n, f) != b.n || fwrite(ea3, 1, sizeof(ea3), f) != sizeof(ea3);
-	free(b.p);
-	return bad ? -1 : 0;
+	add(&b, ea3, sizeof(ea3));
+	if (b.bad) {
+		free(b.p);
+		return NULL;
+	}
+	*out_size = b.n;
+	return b.p;
 }

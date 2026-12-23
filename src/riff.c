@@ -6,6 +6,11 @@
  * not needed are skipped by their declared size, padded to even.
  */
 
+/* fseeko, and files over 2 GB */
+#define _POSIX_C_SOURCE 200809L
+#define _FILE_OFFSET_BITS 64
+
+#include <limits.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -16,7 +21,8 @@
 
 typedef struct {
 	char id[5];
-	const uint8_t *data;
+	uint8_t data[64];     /* its first bytes; 0 past the end */
+	int64_t pos;          /* in the file */
 	uint32_t size;
 } Chunk;
 
@@ -30,60 +36,54 @@ static const uint8_t guid_atrac3plus[16] = {   /* as libavformat/riff.c names it
 static uint32_t rd16(const uint8_t *p) { return p[0] | p[1] << 8; }
 static uint32_t rd32(const uint8_t *p) { return rd16(p) | (uint32_t)rd16(p + 2) << 16; }
 
-static const char *load(const char *path, uint8_t **buf, size_t *size)
-{
-	FILE *f = fopen(path, "rb");
-	long n;
-
-	if (!f)
-		return "cannot open file";
-	if (fseek(f, 0, SEEK_END) || (n = ftell(f)) < 0 || fseek(f, 0, SEEK_SET)) {
-		fclose(f);
-		return "cannot seek file";
-	}
-	*buf = malloc(n ? n : 1);
-	if (!*buf || fread(*buf, 1, n, f) != (size_t)n) {
-		fclose(f);
-		free(*buf);
-		*buf = NULL;
-		return "cannot read file";
-	}
-	fclose(f);
-	*size = n;
-	return NULL;
-}
-
-/* Splits a RIFF/WAVE file into its chunks. A data chunk cut short by the end
- * of the file is kept with what is there, *cut set to the bytes it lacks;
+/* Opens a RIFF/WAVE file and lists its chunks. A data chunk cut short by the
+ * end of the file is kept with what is there, *cut set to the bytes it lacks;
  * any other chunk past the end refuses the file. */
-static const char *chunks(const uint8_t *f, size_t size, Chunk *out, int *count, size_t *cut)
+static const char *open_chunks(const char *path, FILE **file, Chunk *out, int *count, uint32_t *cut)
 {
-	size_t pos = 12, end;
+	uint8_t h[12];
+	int64_t size, end, pos = 12;
+	FILE *f = *file = fopen(path, "rb");
 
 	*count = 0;
 	*cut = 0;
-	if (size < 12 || memcmp(f, "RIFF", 4) || memcmp(f + 8, "WAVE", 4))
+	if (!f)
+		return "cannot open file";
+	if (fseeko(f, 0, SEEK_END) || (size = ftello(f)) < 0 || fseeko(f, 0, SEEK_SET))
+		return "cannot seek file";
+	if (size < 12)
 		return "not a RIFF/WAVE file";
-	end = (size_t)rd32(f + 4) + 8;
+	if (fread(h, 1, 12, f) != 12)
+		return "cannot read file";
+	if (memcmp(h, "RIFF", 4) || memcmp(h + 8, "WAVE", 4))
+		return "not a RIFF/WAVE file";
+	end = (int64_t)rd32(h + 4) + 8;
 	while (pos + 8 <= end && pos + 8 <= size) {
 		Chunk *c = &out[*count];
-		uint32_t n = rd32(f + pos + 4);
+		int64_t n;
+		size_t head;
 
 		if (*count == MAX_CHUNKS)
 			return "too many chunks";
-		memcpy(c->id, f + pos, 4);
-		c->id[4] = 0;
-		c->data = f + pos + 8;
-		c->size = n;
+		if (fseeko(f, pos, SEEK_SET) || fread(h, 1, 8, f) != 8)
+			return "cannot read file";
+		n = rd32(h + 4);
+		memset(c, 0, sizeof(*c));
+		memcpy(c->id, h, 4);
+		c->pos = pos + 8;
+		c->size = (uint32_t)n;
 		(*count)++;
 		if (n > end - pos - 8 || n > size - pos - 8) {
 			if (strcmp(c->id, "data") || n <= size - pos - 8)
 				return "truncated file (chunk beyond the end)";
 			c->size = (uint32_t)(size - pos - 8);
-			*cut = n - c->size;
+			*cut = (uint32_t)n - c->size;
 			return NULL;
 		}
-		pos += 8 + (size_t)n + (n & 1);
+		head = n < (int64_t)sizeof(c->data) ? (size_t)n : sizeof(c->data);
+		if (fread(c->data, 1, head, f) != head)
+			return "cannot read file";
+		pos += 8 + n + (n & 1);
 	}
 	if (end > size)
 		return "truncated file (RIFF size beyond the end)";
@@ -104,19 +104,16 @@ static const Chunk *find(const Chunk *c, int count, const char *id, int *dup)
 	return found;
 }
 
-const char *wav_read(const char *path, Wav *wav)
+const char *oa3_wav_open(const char *path, Wav *wav)
 {
 	Chunk c[MAX_CHUNKS];
 	const Chunk *fmt, *data, *fact, *smpl = NULL;
-	uint8_t *f;
-	size_t size, cut;
+	uint32_t cut;
 	int count, dup1, dup2, dup3, tag, bits, align, is_float;
 	const char *err;
 
 	memset(wav, 0, sizeof(*wav));
-	if ((err = load(path, &f, &size)))
-		return err;
-	if ((err = chunks(f, size, c, &count, &cut)))
+	if ((err = open_chunks(path, &wav->f, c, &count, &cut)))
 		goto out;
 	fmt = find(c, count, "fmt ", &dup1);
 	data = find(c, count, "data", &dup2);
@@ -190,95 +187,155 @@ const char *wav_read(const char *path, Wav *wav)
 	}
 
 	/* a part sample at the end is dropped */
-	wav->frames = data->size / align;
-	wav->missing = (long)((data->size + cut) / align) - wav->frames;
-	err = "out of memory";
-	wav->samples = malloc(((size_t)wav->frames * wav->channels + 1) * sizeof(float));
-	if (!wav->samples)
-		goto out;
-	for (size_t i = 0; i < (size_t)wav->frames * wav->channels; i++) {
-		const uint8_t *p = data->data + i * (bits / 8);
-		double v;
-
-		if (is_float) {
-			uint64_t u = bits == 32 ? rd32(p) : rd32(p) | (uint64_t)rd32(p + 4) << 32;
-			if (bits == 32) {
-				float x;
-				uint32_t u32 = (uint32_t)u;
-				memcpy(&x, &u32, 4);
-				v = x;
-			} else
-				memcpy(&v, &u, 8);
-			if (!isfinite(v))
-				v = 0;
-			v = v > 32767 / 32768.0 ? 32767 / 32768.0 : v < -1 ? -1 : v;
-		} else if (bits == 8)
-			v = (p[0] - 128) / 128.0;
-		else if (bits == 16)
-			v = (int16_t)rd16(p) / 32768.0;
-		else if (bits == 24)
-			v = (int32_t)((uint32_t)rd16(p) << 8 | (uint32_t)p[2] << 24) / 2147483648.0;
-		else
-			v = (int32_t)rd32(p) / 2147483648.0;
-		wav->samples[i] = (float)v;
-	}
-	err = NULL;
+	wav->frames = wav->left = data->size / align;
+	wav->missing = ((int64_t)data->size + cut) / align - wav->frames;
+	wav->bits = bits;
+	wav->is_float = is_float;
+	err = fseeko(wav->f, data->pos, SEEK_SET) ? "cannot seek file" : NULL;
 out:
-	free(f);
 	if (err)
-		wav_free(wav);
+		oa3_wav_free(wav);
 	return err;
 }
 
-void wav_free(Wav *wav)
+static float convert(const uint8_t *p, int bits, int is_float)
 {
+	double v;
+
+	if (is_float) {
+		uint64_t u = bits == 32 ? rd32(p) : rd32(p) | (uint64_t)rd32(p + 4) << 32;
+
+		if (bits == 32) {
+			float x;
+			uint32_t u32 = (uint32_t)u;
+
+			memcpy(&x, &u32, 4);
+			v = x;
+		} else
+			memcpy(&v, &u, 8);
+		if (!isfinite(v))
+			v = 0;
+		v = v > 32767 / 32768.0 ? 32767 / 32768.0 : v < -1 ? -1 : v;
+	} else if (bits == 8)
+		v = (p[0] - 128) / 128.0;
+	else if (bits == 16)
+		v = (int16_t)rd16(p) / 32768.0;
+	else if (bits == 24)
+		v = (int32_t)((uint32_t)rd16(p) << 8 | (uint32_t)p[2] << 24) / 2147483648.0;
+	else
+		v = (int32_t)rd32(p) / 2147483648.0;
+	return (float)v;
+}
+
+long oa3_wav_next(Wav *wav, float *out, long n)
+{
+	int bytes = wav->bits / 8;
+	uint8_t buf[6144];   /* whole samples of every size */
+	size_t values;
+
+	if (n > wav->left)
+		n = (long)wav->left;
+	values = (size_t)n * wav->channels;
+	while (values) {
+		size_t now = sizeof(buf) / bytes;
+
+		if (now > values)
+			now = values;
+		if (fread(buf, bytes, now, wav->f) != now)
+			return -1;
+		for (size_t i = 0; i < now; i++)
+			*out++ = convert(buf + i * bytes, wav->bits, wav->is_float);
+		values -= now;
+	}
+	wav->left -= n;
+	return n;
+}
+
+const char *oa3_wav_read(const char *path, Wav *wav)
+{
+	const char *err = oa3_wav_open(path, wav);
+
+	if (err)
+		return err;
+	if ((uint64_t)wav->frames > (SIZE_MAX / sizeof(float) - 1) / wav->channels || wav->frames > LONG_MAX ||
+	    !(wav->samples = malloc(((size_t)wav->frames * wav->channels + 1) * sizeof(float))))
+		err = "out of memory";
+	else if (oa3_wav_next(wav, wav->samples, (long)wav->frames) != wav->frames)
+		err = "cannot read file";
+	if (err)
+		oa3_wav_free(wav);
+	return err;
+}
+
+void oa3_wav_free(Wav *wav)
+{
+	if (wav->f)
+		fclose(wav->f);
 	free(wav->samples);
+	wav->f = NULL;
 	wav->samples = NULL;
 }
 
-/* Bitrates and frame sizes, as Sony's files use them. */
+/* Bitrates and frame sizes, as existing files have them. */
 static const At3Format formats[] = {
-	{ 0, 2,  66,  192, 1 }, { 0, 2, 105,  304, 0 }, { 0, 2, 132,  384, 0 },
-	{ 0, 1,  52,  152, 0 }, { 0, 1,  66,  192, 0 },
-	{ 1, 2,  48,  280, 0 }, { 1, 2,  64,  376, 0 }, { 1, 2,  96,  560, 0 },
-	{ 1, 2, 128,  744, 0 }, { 1, 2, 160,  936, 0 }, { 1, 2, 192, 1120, 0 },
-	{ 1, 2, 256, 1488, 0 }, { 1, 2, 320, 1864, 0 }, { 1, 2, 352, 2048, 0 },
-	{ 1, 1,  32,  192, 0 }, { 1, 1,  48,  280, 0 }, { 1, 1,  64,  376, 0 },
-	{ 1, 1,  96,  560, 0 }, { 1, 1, 128,  744, 0 },
+	/* ATRAC3plus, channels, kbps, frame bytes, joint stereo, frame samples, delay */
+	{ 0, 2,  66,  192, 1, 1024, 1093 },
+	{ 0, 2, 105,  304, 0, 1024, 1093 },
+	{ 0, 2, 132,  384, 0, 1024, 1093 },
+	{ 0, 1,  52,  152, 0, 1024, 1093 },
+	{ 0, 1,  66,  192, 0, 1024, 1093 },
+	{ 1, 2,  48,  280, 0, 2048, 2416 },
+	{ 1, 2,  64,  376, 0, 2048, 2416 },
+	{ 1, 2,  96,  560, 0, 2048, 2416 },
+	{ 1, 2, 128,  744, 0, 2048, 2416 },
+	{ 1, 2, 160,  936, 0, 2048, 2416 },
+	{ 1, 2, 192, 1120, 0, 2048, 2416 },
+	{ 1, 2, 256, 1488, 0, 2048, 2416 },
+	{ 1, 2, 320, 1864, 0, 2048, 2416 },
+	{ 1, 2, 352, 2048, 0, 2048, 2416 },
+	{ 1, 1,  32,  192, 0, 2048, 2416 },
+	{ 1, 1,  48,  280, 0, 2048, 2416 },
+	{ 1, 1,  64,  376, 0, 2048, 2416 },
+	{ 1, 1,  96,  560, 0, 2048, 2416 },
+	{ 1, 1, 128,  744, 0, 2048, 2416 },
 };
+#define NFORMATS (int)(sizeof(formats) / sizeof(formats[0]))
+
+const openat3_format *openat3_formats(int *count)
+{
+	if (count)
+		*count = NFORMATS;
+	return formats;
+}
+
+const openat3_format *openat3_find_format(int kbps, int channels)
+{
+	for (int i = 0; i < NFORMATS; i++)
+		if (formats[i].kbps == kbps && formats[i].channels == channels)
+			return &formats[i];
+	return NULL;
+}
 
 int at3_format(int kbps, int channels, At3Format *fmt)
 {
-	for (size_t i = 0; i < sizeof(formats) / sizeof(formats[0]); i++)
-		if (formats[i].kbps == kbps && formats[i].channels == channels) {
-			*fmt = formats[i];
-			return 0;
-		}
-	return -1;
-}
+	const At3Format *f = openat3_find_format(kbps, channels);
 
-void at3_print_formats(FILE *f)
-{
-	for (size_t i = 0; i < sizeof(formats) / sizeof(formats[0]); i++)
-		fprintf(f, "  %-10s %3d kbps, %s, 44100 Hz\n", formats[i].atrac3plus ? "ATRAC3plus" : "ATRAC3",
-		        formats[i].kbps, formats[i].channels == 2 ? "stereo" : "mono");
-}
-
-int at3_frame_samples(const At3Format *fmt)
-{
-	return fmt->atrac3plus ? 2048 : 1024;
+	if (!f)
+		return -1;
+	*fmt = *f;
+	return 0;
 }
 
 static void put16(uint8_t **p, uint32_t v) { *(*p)++ = v; *(*p)++ = v >> 8; }
 static void put32(uint8_t **p, uint32_t v) { put16(p, v); put16(p, v >> 16); }
 static void putid(uint8_t **p, const char *id) { memcpy(*p, id, 4); *p += 4; }
 
-int at3_write_header(FILE *f, const At3Format *fmt, uint32_t samples,
-                     uint32_t frames, uint32_t leadin, const At3Loop *loop)
+size_t at3_header(uint8_t *hdr, const At3Format *fmt, uint32_t samples,
+                  uint32_t frames, uint32_t leadin, const At3Loop *loop)
 {
-	uint8_t hdr[256], *p = hdr;
-	uint32_t data_size = frames * fmt->block_align;
-	int frame = at3_frame_samples(fmt);
+	uint8_t *p = hdr;
+	uint32_t data_size = frames * fmt->frame_bytes;
+	int frame = fmt->frame_samples;
 	int fmt_size = fmt->atrac3plus ? 52 : 32;
 	int smpl_size = loop && loop->on ? 60 : 0;
 
@@ -291,8 +348,8 @@ int at3_write_header(FILE *f, const At3Format *fmt, uint32_t samples,
 	put16(&p, fmt->atrac3plus ? 0xFFFE : 0x0270);
 	put16(&p, fmt->channels);
 	put32(&p, 44100);
-	put32(&p, (uint32_t)floor(fmt->block_align * 44100.0 / frame + 0.5));
-	put16(&p, fmt->block_align);
+	put32(&p, (uint32_t)floor(fmt->frame_bytes * 44100.0 / frame + 0.5));
+	put16(&p, fmt->frame_bytes);
 	put16(&p, 0);                                 /* bits a sample */
 	if (fmt->atrac3plus) {
 		put16(&p, 34);                            /* cbSize */
@@ -303,8 +360,8 @@ int at3_write_header(FILE *f, const At3Format *fmt, uint32_t samples,
 		put16(&p, 1);                             /* version */
 		/* frame header, big-endian: sample rate code 1 (44.1 kHz),
 		 * channel layout (1 mono, 2 stereo), frame size / 8 - 1 */
-		*p++ = 1 << 5 | fmt->channels << 2 | (fmt->block_align / 8 - 1) >> 8;
-		*p++ = (fmt->block_align / 8 - 1) & 0xFF;
+		*p++ = 1 << 5 | fmt->channels << 2 | (fmt->frame_bytes / 8 - 1) >> 8;
+		*p++ = (fmt->frame_bytes / 8 - 1) & 0xFF;
 		memset(p, 0, 8);
 		p += 8;
 	} else {
@@ -333,7 +390,7 @@ int at3_write_header(FILE *f, const At3Format *fmt, uint32_t samples,
 		put32(&p, 0);                             /* SMPTE format */
 		put32(&p, 0);                             /* SMPTE offset */
 		put32(&p, 1);                             /* loops */
-		put32(&p, 24);                            /* sampler data size, as Sony's (none follows) */
+		put32(&p, 24);                            /* sampler data size, as existing files (none follows) */
 		put32(&p, 0);                             /* cue point ID */
 		put32(&p, 0);                             /* type: forward */
 		put32(&p, leadin + loop->start);          /* in the decoded stream, less the */
@@ -344,21 +401,20 @@ int at3_write_header(FILE *f, const At3Format *fmt, uint32_t samples,
 
 	putid(&p, "data");
 	put32(&p, data_size);
-	return fwrite(hdr, 1, p - hdr, f) == (size_t)(p - hdr) ? 0 : -1;
+	return p - hdr;
 }
 
 const char *at3_read(const char *path, At3File *at3)
 {
 	Chunk c[MAX_CHUNKS];
 	const Chunk *fmt, *data, *fact, *smpl;
-	size_t size, cut;
+	uint32_t cut;
 	int count, dup[4], tag, known = 0;
 	const char *err;
+	FILE *f;
 
 	memset(at3, 0, sizeof(*at3));
-	if ((err = load(path, &at3->file, &size)))
-		return err;
-	if ((err = chunks(at3->file, size, c, &count, &cut)))
+	if ((err = open_chunks(path, &f, c, &count, &cut)))
 		goto out;
 	fmt = find(c, count, "fmt ", &dup[0]);
 	data = find(c, count, "data", &dup[1]);
@@ -375,7 +431,7 @@ const char *at3_read(const char *path, At3File *at3)
 		goto out;
 	tag = rd16(fmt->data);
 	at3->fmt.channels = rd16(fmt->data + 2);
-	at3->fmt.block_align = rd16(fmt->data + 12);
+	at3->fmt.frame_bytes = rd16(fmt->data + 12);
 	if (tag == 0x0270) {
 		err = "ATRAC3 fmt chunk under 32 bytes";
 		if (fmt->size < 32)
@@ -394,12 +450,12 @@ const char *at3_read(const char *path, At3File *at3)
 		goto out;
 	}
 	/* only the rows of the formats table: the parsers rely on their frame sizes */
-	for (size_t i = 0; i < sizeof(formats) / sizeof(formats[0]); i++)
+	for (int i = 0; i < NFORMATS; i++)
 		if (formats[i].atrac3plus == at3->fmt.atrac3plus &&
 		    formats[i].channels == at3->fmt.channels &&
-		    formats[i].block_align == at3->fmt.block_align &&
+		    formats[i].frame_bytes == at3->fmt.frame_bytes &&
 		    formats[i].joint_stereo == at3->fmt.joint_stereo) {
-			at3->fmt.kbps = formats[i].kbps;
+			at3->fmt = formats[i];
 			known = 1;
 		}
 	err = "unknown codec, channel count and block align";
@@ -414,10 +470,15 @@ const char *at3_read(const char *path, At3File *at3)
 		at3->loop.start = rd32(smpl->data + 44);
 		at3->loop.end = rd32(smpl->data + 48);
 	}
-	at3->data = data->data;
-	at3->frames = data->size / at3->fmt.block_align;
+	at3->frames = data->size / at3->fmt.frame_bytes;
+	err = "cannot read file";
+	if (!(at3->data = malloc((size_t)data->size + 1)) || fseeko(f, data->pos, SEEK_SET) ||
+	    fread(at3->data, 1, data->size, f) != data->size)
+		goto out;
 	err = NULL;
 out:
+	if (f)
+		fclose(f);
 	if (err)
 		at3_free(at3);
 	return err;
@@ -425,6 +486,6 @@ out:
 
 void at3_free(At3File *at3)
 {
-	free(at3->file);
-	at3->file = NULL;
+	free(at3->data);
+	at3->data = NULL;
 }

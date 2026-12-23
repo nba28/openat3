@@ -25,7 +25,7 @@ static int log2i(unsigned v)
 
 static int vlc(BitReader *br, const Huff *h)
 {
-	int s = huff_get(br, h);
+	int s = oa3_huff_get(br, h);
 
 	return s < 0 ? 0 : s;
 }
@@ -34,14 +34,14 @@ static int num_coded_units(BitReader *br, A3pUnit *u, int ch)
 {
 	A3pChannel *c = &u->ch[ch];
 
-	c->fill_mode = br_get(br, 2);
+	c->fill_mode = oa3_br_get(br, 2);
 	if (!c->fill_mode)
 		c->num_coded_vals = u->nq;
 	else {
-		c->num_coded_vals = br_get(br, 5);
+		c->num_coded_vals = oa3_br_get(br, 5);
 		FAIL(c->num_coded_vals > u->nq);
 		if (c->fill_mode == 3)
-			c->split_point = br_get(br, 2) + (ch << 1) + 1;
+			c->split_point = oa3_br_get(br, 2) + (ch << 1) + 1;
 	}
 	return 0;
 }
@@ -57,9 +57,9 @@ static void unpack_vq_shape(int start, const int8_t *shape, int *dst, int n)
 
 static void unpack_sf_vq_shape(BitReader *br, int *dst, int n)
 {
-	int start = br_get(br, 6);
+	int start = oa3_br_get(br, 6);
 
-	unpack_vq_shape(start, atrac3p_sf_shapes[br_get(br, 6)], dst, n);
+	unpack_vq_shape(start, atrac3p_sf_shapes[oa3_br_get(br, 6)], dst, n);
 }
 
 static int decode_wordlen(BitReader *br, A3pUnit *u, int ch)
@@ -69,49 +69,49 @@ static int decode_wordlen(BitReader *br, A3pUnit *u, int ch)
 	const Huff *h;
 
 	c->fill_mode = 0;
-	c->wl_mode = br_get(br, 2);
+	c->wl_mode = oa3_br_get(br, 2);
 	switch (c->wl_mode) {
 	case 0:
 		for (int i = 0; i < u->nq; i++)
-			c->wl[i] = br_get(br, 3);
+			c->wl[i] = oa3_br_get(br, 3);
 		break;
 	case 1:
 		if (ch) {
 			FAIL(num_coded_units(br, u, ch));
 			if (c->num_coded_vals) {
-				h = &atrac3p_wl_huff[br_get(br, 2)];
+				h = &atrac3p_wl_huff[oa3_br_get(br, 2)];
 				for (int i = 0; i < c->num_coded_vals; i++)
 					c->wl[i] = (ref->wl[i] + vlc(br, h)) & 7;
 			}
 		} else {
-			weight = br_get(br, 2);
+			weight = oa3_br_get(br, 2);
 			FAIL(num_coded_units(br, u, ch));
 			if (c->num_coded_vals) {
-				pos = br_get(br, 5);
+				pos = oa3_br_get(br, 5);
 				FAIL(pos > c->num_coded_vals);
-				delta_bits = br_get(br, 2);
-				min_val = br_get(br, 3);
+				delta_bits = oa3_br_get(br, 2);
+				min_val = oa3_br_get(br, 3);
 				for (int i = 0; i < pos; i++)
-					c->wl[i] = br_get(br, 3);
+					c->wl[i] = oa3_br_get(br, 3);
 				for (int i = pos; i < c->num_coded_vals; i++)
-					c->wl[i] = (min_val + br_get(br, delta_bits)) & 7;
+					c->wl[i] = (min_val + oa3_br_get(br, delta_bits)) & 7;
 			}
 		}
 		break;
 	case 2:
 		FAIL(num_coded_units(br, u, ch));
 		if (ch && c->num_coded_vals) {
-			h = &atrac3p_wl_huff[br_get(br, 2)];
+			h = &atrac3p_wl_huff[oa3_br_get(br, 2)];
 			c->wl[0] = (ref->wl[0] + vlc(br, h)) & 7;
 			for (int i = 1; i < c->num_coded_vals; i++) {
 				int diff = ref->wl[i] - ref->wl[i - 1];
 				c->wl[i] = (c->wl[i - 1] + diff + vlc(br, h)) & 7;
 			}
 		} else if (c->num_coded_vals) {
-			flag = br_get(br, 1);
-			h = &atrac3p_wl_huff[br_get(br, 1)];
-			start = br_get(br, 3);
-			unpack_vq_shape(start, atrac3p_wl_shapes[start][br_get(br, 4)],
+			flag = oa3_br_get(br, 1);
+			h = &atrac3p_wl_huff[oa3_br_get(br, 1)];
+			start = oa3_br_get(br, 3);
+			unpack_vq_shape(start, atrac3p_wl_shapes[start][oa3_br_get(br, 4)],
 			                c->wl, c->num_coded_vals);
 			if (!flag) {
 				for (int i = 0; i < c->num_coded_vals; i++)
@@ -120,7 +120,7 @@ static int decode_wordlen(BitReader *br, A3pUnit *u, int ch)
 				int i;
 
 				for (i = 0; i < (c->num_coded_vals & -2); i += 2)
-					if (!br_get(br, 1)) {
+					if (!oa3_br_get(br, 1)) {
 						c->wl[i] = (c->wl[i] + vlc(br, h)) & 7;
 						c->wl[i + 1] = (c->wl[i + 1] + vlc(br, h)) & 7;
 					}
@@ -130,11 +130,11 @@ static int decode_wordlen(BitReader *br, A3pUnit *u, int ch)
 		}
 		break;
 	case 3:
-		weight = br_get(br, 2);
+		weight = oa3_br_get(br, 2);
 		FAIL(num_coded_units(br, u, ch));
 		if (c->num_coded_vals) {
-			h = &atrac3p_wl_huff[br_get(br, 2)];
-			c->wl[0] = br_get(br, 3);
+			h = &atrac3p_wl_huff[oa3_br_get(br, 2)];
+			c->wl[0] = oa3_br_get(br, 3);
 			for (int i = 1; i < c->num_coded_vals; i++)
 				c->wl[i] = (c->wl[i - 1] + vlc(br, h)) & 7;
 		}
@@ -143,7 +143,7 @@ static int decode_wordlen(BitReader *br, A3pUnit *u, int ch)
 
 	if (c->fill_mode == 2) {
 		for (int i = c->num_coded_vals; i < u->nq; i++)
-			c->wl[i] = ch ? (int)br_get(br, 1) : 1;
+			c->wl[i] = ch ? (int)oa3_br_get(br, 1) : 1;
 	} else if (c->fill_mode == 3) {
 		pos = ch ? c->num_coded_vals + c->split_point : u->nq - c->split_point;
 		if (pos > 32)
@@ -166,50 +166,50 @@ static int decode_sf(BitReader *br, A3pUnit *u, int ch)
 	int weight = 0, n = u->used_qu, num_long, delta_bits, min_val, diff;
 	const Huff *h;
 
-	c->sf_mode = br_get(br, 2);
+	c->sf_mode = oa3_br_get(br, 2);
 	switch (c->sf_mode) {
 	case 0:
 		for (int i = 0; i < n; i++)
-			c->sf[i] = br_get(br, 6);
+			c->sf[i] = oa3_br_get(br, 6);
 		break;
 	case 1:
 		if (ch) {
-			h = &atrac3p_sf_huff[br_get(br, 2)];
+			h = &atrac3p_sf_huff[oa3_br_get(br, 2)];
 			for (int i = 0; i < n; i++)
 				c->sf[i] = (ref->sf[i] + vlc(br, h)) & 0x3F;
 		} else {
-			weight = br_get(br, 2);
+			weight = oa3_br_get(br, 2);
 			if (weight == 3) {
 				unpack_sf_vq_shape(br, c->sf, n);
-				num_long = br_get(br, 5);
-				delta_bits = br_get(br, 2);
-				min_val = (int)br_get(br, 4) - 7;
+				num_long = oa3_br_get(br, 5);
+				delta_bits = oa3_br_get(br, 2);
+				min_val = (int)oa3_br_get(br, 4) - 7;
 				for (int i = 0; i < num_long; i++)
-					c->sf[i] = (c->sf[i] + (int)br_get(br, 4) - 7) & 0x3F;
+					c->sf[i] = (c->sf[i] + (int)oa3_br_get(br, 4) - 7) & 0x3F;
 				for (int i = num_long; i < n; i++)
-					c->sf[i] = (c->sf[i] + min_val + (int)br_get(br, delta_bits)) & 0x3F;
+					c->sf[i] = (c->sf[i] + min_val + (int)oa3_br_get(br, delta_bits)) & 0x3F;
 			} else {
-				num_long = br_get(br, 5);
-				delta_bits = br_get(br, 3);
-				min_val = br_get(br, 6);
+				num_long = oa3_br_get(br, 5);
+				delta_bits = oa3_br_get(br, 3);
+				min_val = oa3_br_get(br, 6);
 				FAIL(num_long > n || delta_bits == 7);
 				for (int i = 0; i < num_long; i++)
-					c->sf[i] = br_get(br, 6);
+					c->sf[i] = oa3_br_get(br, 6);
 				for (int i = num_long; i < n; i++)
-					c->sf[i] = (min_val + (int)br_get(br, delta_bits)) & 0x3F;
+					c->sf[i] = (min_val + (int)oa3_br_get(br, delta_bits)) & 0x3F;
 			}
 		}
 		break;
 	case 2:
 		if (ch) {
-			h = &atrac3p_sf_huff[br_get(br, 2)];
+			h = &atrac3p_sf_huff[oa3_br_get(br, 2)];
 			c->sf[0] = (ref->sf[0] + vlc(br, h)) & 0x3F;
 			for (int i = 1; i < n; i++) {
 				diff = ref->sf[i] - ref->sf[i - 1];
 				c->sf[i] = (c->sf[i - 1] + diff + vlc(br, h)) & 0x3F;
 			}
 		} else {
-			h = &atrac3p_sf_huff[br_get(br, 2) + 4];
+			h = &atrac3p_sf_huff[oa3_br_get(br, 2) + 4];
 			unpack_sf_vq_shape(br, c->sf, n);
 			for (int i = 0; i < n; i++)
 				c->sf[i] = (c->sf[i] + sign_extend(vlc(br, h), 4)) & 0x3F;
@@ -222,20 +222,20 @@ static int decode_sf(BitReader *br, A3pUnit *u, int ch)
 		} else {
 			int sel;
 
-			weight = br_get(br, 2);
-			sel = br_get(br, 2);
+			weight = oa3_br_get(br, 2);
+			sel = oa3_br_get(br, 2);
 			h = &atrac3p_sf_huff[sel];
 			if (weight == 3) {
 				h = &atrac3p_sf_huff[sel + 4];
 				unpack_sf_vq_shape(br, c->sf, n);
-				diff = (br_get(br, 4) + 56) & 0x3F;
+				diff = (oa3_br_get(br, 4) + 56) & 0x3F;
 				c->sf[0] = (c->sf[0] + diff) & 0x3F;
 				for (int i = 1; i < n; i++) {
 					diff = (diff + sign_extend(vlc(br, h), 4)) & 0x3F;
 					c->sf[i] = (diff + c->sf[i]) & 0x3F;
 				}
 			} else {
-				c->sf[0] = br_get(br, 6);
+				c->sf[0] = oa3_br_get(br, 6);
 				for (int i = 1; i < n; i++)
 					c->sf[i] = (c->sf[i - 1] + vlc(br, h)) & 0x3F;
 			}
@@ -257,12 +257,12 @@ static int decode_code_tables(BitReader *br, A3pUnit *u, int ch)
 	int mask = u->use_full_table ? 7 : 3, num_vals, pred = 0;
 	const Huff *h = NULL, *delta = NULL;
 
-	c->table_type = br_get(br, 1);
-	c->ct_mode = br_get(br, 2);
+	c->table_type = oa3_br_get(br, 1);
+	c->ct_mode = oa3_br_get(br, 2);
 	if (c->ct_mode == 3 && !ch)
 		return 0;
-	if (br_get(br, 1)) {
-		num_vals = br_get(br, 5);
+	if (oa3_br_get(br, 1)) {
+		num_vals = oa3_br_get(br, 5);
 		FAIL(num_vals > u->used_qu);
 	} else
 		num_vals = u->used_qu;
@@ -283,7 +283,7 @@ static int decode_code_tables(BitReader *br, A3pUnit *u, int ch)
 		if (c->wl[i]) {
 			switch (c->ct_mode) {
 			case 0:
-				c->ct[i] = br_get(br, u->use_full_table + 2);
+				c->ct[i] = oa3_br_get(br, u->use_full_table + 2);
 				break;
 			case 1:
 				c->ct[i] = vlc(br, h);
@@ -297,7 +297,7 @@ static int decode_code_tables(BitReader *br, A3pUnit *u, int ch)
 				break;
 			}
 		} else if (ch && ref->wl[i])
-			c->ct[i] = br_get(br, 1);   /* 0: copy the master's spectrum */
+			c->ct[i] = oa3_br_get(br, 1);   /* 0: copy the master's spectrum */
 	}
 	return 0;
 }
@@ -306,7 +306,7 @@ static void decode_qu_spectrum(BitReader *br, const Atrac3pSpecCodeTab *tab,
                                const Huff *h, int16_t *out, int num_specs)
 {
 	for (int pos = 0; pos < num_specs;) {
-		if (tab->group_size == 1 || br_get(br, 1)) {
+		if (tab->group_size == 1 || oa3_br_get(br, 1)) {
 			for (int j = 0; j < tab->group_size; j++) {
 				unsigned val = vlc(br, h);
 
@@ -315,7 +315,7 @@ static void decode_qu_spectrum(BitReader *br, const Atrac3pSpecCodeTab *tab,
 
 					if (tab->is_signed)
 						cf = sign_extend(cf, tab->bits);
-					else if (cf && br_get(br, 1))
+					else if (cf && oa3_br_get(br, 1))
 						cf = -cf;
 					if (pos < num_specs)
 						out[pos] = cf;
@@ -354,20 +354,20 @@ static void decode_spectrum(BitReader *br, A3pUnit *u, int nch)
 		}
 		if (u->used_qu > 2)
 			for (int i = 0; i < atrac3p_subband_to_num_powgrps[u->coded_subbands - 1]; i++)
-				c->power_levs[i] = br_get(br, 4);
+				c->power_levs[i] = oa3_br_get(br, 4);
 	}
 }
 
 static int subband_flags(BitReader *br, int *out, int n)
 {
-	int any = br_get(br, 1);
+	int any = oa3_br_get(br, 1);
 
 	for (int i = 0; i < n; i++)
 		out[i] = 0;
 	if (any) {
-		if (br_get(br, 1))
+		if (oa3_br_get(br, 1))
 			for (int i = 0; i < n; i++)
-				out[i] = br_get(br, 1);
+				out[i] = oa3_br_get(br, 1);
 		else
 			for (int i = 0; i < n; i++)
 				out[i] = 1;
@@ -380,10 +380,10 @@ static int decode_gain_npoints(BitReader *br, A3pUnit *u, int ch, int n)
 	A3pChannel *c = &u->ch[ch], *ref = &u->ch[0];
 	int delta_bits, min_val;
 
-	switch (br_get(br, 2)) {
+	switch (oa3_br_get(br, 2)) {
 	case 0:
 		for (int i = 0; i < n; i++)
-			c->gain[i].num_points = br_get(br, 3);
+			c->gain[i].num_points = oa3_br_get(br, 3);
 		break;
 	case 1:
 		for (int i = 0; i < n; i++)
@@ -406,10 +406,10 @@ static int decode_gain_npoints(BitReader *br, A3pUnit *u, int ch, int n)
 			for (int i = 0; i < n; i++)
 				c->gain[i].num_points = ref->gain[i].num_points;
 		} else {
-			delta_bits = br_get(br, 2);
-			min_val = br_get(br, 3);
+			delta_bits = oa3_br_get(br, 2);
+			min_val = oa3_br_get(br, 3);
 			for (int i = 0; i < n; i++) {
-				c->gain[i].num_points = min_val + br_get(br, delta_bits);
+				c->gain[i].num_points = min_val + oa3_br_get(br, delta_bits);
 				FAIL(c->gain[i].num_points > 7);
 			}
 		}
@@ -437,11 +437,11 @@ static int decode_gain_levels(BitReader *br, A3pUnit *u, int ch, int n)
 	A3pChannel *c = &u->ch[ch], *ref = &u->ch[0];
 	int delta_bits, min_val, pred;
 
-	switch (br_get(br, 2)) {
+	switch (oa3_br_get(br, 2)) {
 	case 0:
 		for (int sb = 0; sb < n; sb++)
 			for (int i = 0; i < c->gain[sb].num_points; i++)
-				c->gain[sb].lev[i] = br_get(br, 4);
+				c->gain[sb].lev[i] = oa3_br_get(br, 4);
 		break;
 	case 1:
 		if (ch) {
@@ -458,7 +458,7 @@ static int decode_gain_levels(BitReader *br, A3pUnit *u, int ch, int n)
 		if (ch) {
 			for (int sb = 0; sb < n; sb++)
 				if (c->gain[sb].num_points > 0) {
-					if (br_get(br, 1))
+					if (oa3_br_get(br, 1))
 						gain_lev_delta(br, &c->gain[sb]);
 					else
 						gain_lev_copy(&c->gain[sb], &ref->gain[sb]);
@@ -478,11 +478,11 @@ static int decode_gain_levels(BitReader *br, A3pUnit *u, int ch, int n)
 			for (int sb = 0; sb < n; sb++)
 				gain_lev_copy(&c->gain[sb], &ref->gain[sb]);
 		} else {
-			delta_bits = br_get(br, 2);
-			min_val = br_get(br, 4);
+			delta_bits = oa3_br_get(br, 2);
+			min_val = oa3_br_get(br, 4);
 			for (int sb = 0; sb < n; sb++)
 				for (int i = 0; i < c->gain[sb].num_points; i++) {
-					c->gain[sb].lev[i] = min_val + br_get(br, delta_bits);
+					c->gain[sb].lev[i] = min_val + oa3_br_get(br, delta_bits);
 					FAIL(c->gain[sb].lev[i] > 15);
 				}
 		}
@@ -494,17 +494,17 @@ static int decode_gain_levels(BitReader *br, A3pUnit *u, int ch, int n)
 static void gain_loc_direct(BitReader *br, A3pGain *dst, int pos)
 {
 	if (!pos || dst->loc[pos - 1] < 15)
-		dst->loc[pos] = br_get(br, 5);
+		dst->loc[pos] = oa3_br_get(br, 5);
 	else if (dst->loc[pos - 1] >= 30)
 		dst->loc[pos] = 31;
 	else
-		dst->loc[pos] = dst->loc[pos - 1] + br_get(br, log2i(30 - dst->loc[pos - 1]) + 1) + 1;
+		dst->loc[pos] = dst->loc[pos - 1] + oa3_br_get(br, log2i(30 - dst->loc[pos - 1]) + 1) + 1;
 }
 
 static void gain_loc_delta(BitReader *br, A3pGain *dst)
 {
 	if (dst->num_points > 0) {
-		dst->loc[0] = br_get(br, 5);
+		dst->loc[0] = oa3_br_get(br, 5);
 		for (int i = 1; i < dst->num_points; i++) {
 			const Huff *h = dst->lev[i] <= dst->lev[i - 1] ? &atrac3p_gain_huff[7]
 			                                               : &atrac3p_gain_huff[9];
@@ -518,7 +518,7 @@ static int decode_gain_locations(BitReader *br, A3pUnit *u, int ch, int n)
 	A3pChannel *c = &u->ch[ch], *ref = &u->ch[0];
 	int delta_bits, min_val, pred, more;
 
-	switch (br_get(br, 2)) {
+	switch (oa3_br_get(br, 2)) {
 	case 0:
 		for (int sb = 0; sb < n; sb++)
 			for (int i = 0; i < c->gain[sb].num_points; i++)
@@ -538,7 +538,7 @@ static int decode_gain_locations(BitReader *br, A3pUnit *u, int ch, int n)
 					if (dst->lev[i] > dst->lev[i - 1]) {
 						if (more)
 							dst->loc[i] = dst->loc[i - 1] + vlc(br, &atrac3p_gain_huff[9]);
-						else if (br_get(br, 1))
+						else if (oa3_br_get(br, 1))
 							gain_loc_direct(br, dst, i);
 						else
 							dst->loc[i] = r->loc[i];
@@ -559,7 +559,7 @@ static int decode_gain_locations(BitReader *br, A3pUnit *u, int ch, int n)
 
 				if (dst->num_points <= 0)
 					continue;
-				if (dst->num_points > r->num_points || br_get(br, 1))
+				if (dst->num_points > r->num_points || oa3_br_get(br, 1))
 					gain_loc_delta(br, dst);
 				else
 					for (int i = 0; i < dst->num_points; i++)
@@ -595,11 +595,11 @@ static int decode_gain_locations(BitReader *br, A3pUnit *u, int ch, int n)
 						c->gain[sb].loc[i] = ref->gain[sb].loc[i];
 				}
 		} else {
-			delta_bits = br_get(br, 2) + 1;
-			min_val = br_get(br, 5);
+			delta_bits = oa3_br_get(br, 2) + 1;
+			min_val = oa3_br_get(br, 5);
 			for (int sb = 0; sb < n; sb++)
 				for (int i = 0; i < c->gain[sb].num_points; i++)
-					c->gain[sb].loc[i] = min_val + i + br_get(br, delta_bits);
+					c->gain[sb].loc[i] = min_val + i + oa3_br_get(br, delta_bits);
 		}
 		break;
 	}
@@ -617,12 +617,12 @@ static int decode_gain(BitReader *br, A3pUnit *u, int nch)
 		A3pChannel *c = &u->ch[ch];
 
 		memset(c->gain, 0, sizeof(c->gain));
-		c->gain_present = br_get(br, 1);
+		c->gain_present = oa3_br_get(br, 1);
 		c->gain_coded = c->num_gain_subbands = 0;
 		if (!c->gain_present)
 			continue;
-		c->gain_coded = br_get(br, 4) + 1;
-		c->num_gain_subbands = br_get(br, 1) ? (int)br_get(br, 4) + 1 : c->gain_coded;
+		c->gain_coded = oa3_br_get(br, 4) + 1;
+		c->num_gain_subbands = oa3_br_get(br, 1) ? (int)oa3_br_get(br, 4) + 1 : c->gain_coded;
 		FAIL(decode_gain_npoints(br, u, ch, c->gain_coded) ||
 		     decode_gain_levels(br, u, ch, c->gain_coded) ||
 		     decode_gain_locations(br, u, ch, c->gain_coded));
@@ -636,14 +636,14 @@ static void decode_tones_envelope(BitReader *br, A3pUnit *u, int ch, const int *
 {
 	A3pTones *dst = u->ch[ch].tones, *ref = u->ch[0].tones;
 
-	if (!ch || !br_get(br, 1)) {
+	if (!ch || !oa3_br_get(br, 1)) {
 		for (int sb = 0; sb < u->num_tone_bands; sb++) {
 			if (!has[sb])
 				continue;
-			dst[sb].env.has_start = br_get(br, 1);
-			dst[sb].env.start_pos = dst[sb].env.has_start ? (int)br_get(br, 5) : -1;
-			dst[sb].env.has_stop = br_get(br, 1);
-			dst[sb].env.stop_pos = dst[sb].env.has_stop ? (int)br_get(br, 5) : 32;
+			dst[sb].env.has_start = oa3_br_get(br, 1);
+			dst[sb].env.start_pos = dst[sb].env.has_start ? (int)oa3_br_get(br, 5) : -1;
+			dst[sb].env.has_stop = oa3_br_get(br, 1);
+			dst[sb].env.stop_pos = dst[sb].env.has_stop ? (int)oa3_br_get(br, 5) : 32;
 		}
 	} else
 		for (int sb = 0; sb < u->num_tone_bands; sb++)
@@ -655,11 +655,11 @@ static int decode_tones_numwavs(BitReader *br, A3pUnit *u, int ch, const int *ha
 {
 	A3pTones *dst = u->ch[ch].tones, *ref = u->ch[0].tones;
 
-	switch (br_get(br, ch + 1)) {
+	switch (oa3_br_get(br, ch + 1)) {
 	case 0:
 		for (int sb = 0; sb < u->num_tone_bands; sb++)
 			if (has[sb])
-				dst[sb].num_wavs = br_get(br, 4);
+				dst[sb].num_wavs = oa3_br_get(br, 4);
 		break;
 	case 1:
 		for (int sb = 0; sb < u->num_tone_bands; sb++)
@@ -691,24 +691,24 @@ static void decode_tones_frequency(BitReader *br, A3pUnit *u, int ch, const int 
 {
 	A3pTones *dst = u->ch[ch].tones, *ref = u->ch[0].tones;
 
-	if (!ch || !br_get(br, 1)) {
+	if (!ch || !oa3_br_get(br, 1)) {
 		for (int sb = 0; sb < u->num_tone_bands; sb++) {
 			A3pWave *w = &u->waves[dst[sb].start_index];
 			int n = dst[sb].num_wavs;
 
 			if (!has[sb] || !n)
 				continue;
-			if (n > 1 && br_get(br, 1)) {   /* descending order */
-				w[n - 1].freq = br_get(br, 10);
+			if (n > 1 && oa3_br_get(br, 1)) {   /* descending order */
+				w[n - 1].freq = oa3_br_get(br, 10);
 				for (int i = n - 2; i >= 0; i--)
-					w[i].freq = br_get(br, log2i(w[i + 1].freq) + 1);
+					w[i].freq = oa3_br_get(br, log2i(w[i + 1].freq) + 1);
 			} else
 				for (int i = 0; i < n; i++) {
 					if (!i || w[i - 1].freq < 512)
-						w[i].freq = br_get(br, 10);
+						w[i].freq = oa3_br_get(br, 10);
 					else {
 						int bits = log2i(1023 - w[i - 1].freq) + 1;
-						w[i].freq = br_get(br, bits) + 1024 - (1 << bits);
+						w[i].freq = oa3_br_get(br, bits) + 1024 - (1 << bits);
 					}
 				}
 		}
@@ -757,13 +757,13 @@ static void decode_tones_amplitude(BitReader *br, A3pUnit *u, int ch, const int 
 			}
 		}
 
-	switch (br_get(br, ch + 1)) {
+	switch (oa3_br_get(br, ch + 1)) {
 	case 0:
 		for (int sb = 0; sb < u->num_tone_bands; sb++) {
 			if (!has[sb] || !dst[sb].num_wavs)
 				continue;
 			for (int i = 0; i < (u->amp_mode ? dst[sb].num_wavs : 1); i++)
-				u->waves[dst[sb].start_index + i].amp_sf = br_get(br, 6);
+				u->waves[dst[sb].start_index + i].amp_sf = oa3_br_get(br, 6);
 		}
 		break;
 	case 1:
@@ -810,7 +810,7 @@ static void decode_tones_phase(BitReader *br, A3pUnit *u, int ch, const int *has
 	for (int sb = 0; sb < u->num_tone_bands; sb++)
 		if (has[sb])
 			for (int i = 0; i < dst[sb].num_wavs; i++)
-				u->waves[dst[sb].start_index + i].phase = br_get(br, 5);
+				u->waves[dst[sb].start_index + i].phase = oa3_br_get(br, 5);
 }
 
 static int decode_tones(BitReader *br, A3pUnit *u, int nch)
@@ -819,11 +819,11 @@ static int decode_tones(BitReader *br, A3pUnit *u, int nch)
 
 	for (int ch = 0; ch < nch; ch++)
 		memset(u->ch[ch].tones, 0, sizeof(u->ch[ch].tones));
-	u->tones_present = br_get(br, 1);
+	u->tones_present = oa3_br_get(br, 1);
 	if (!u->tones_present)
 		return 0;
 	memset(u->waves, 0, sizeof(u->waves));
-	u->amp_mode = br_get(br, 1);
+	u->amp_mode = oa3_br_get(br, 1);
 	FAIL(!u->amp_mode);    /* mode 0 is unknown to FFmpeg too */
 	u->num_tone_bands = vlc(br, &atrac3p_tone_huff[0]) + 1;
 	if (nch == 2) {
@@ -846,9 +846,9 @@ static int decode_tones(BitReader *br, A3pUnit *u, int nch)
 
 static int decode_unit(BitReader *br, A3pUnit *u, int nch)
 {
-	u->nq = br_get(br, 5) + 1;
+	u->nq = oa3_br_get(br, 5) + 1;
 	FAIL(u->nq > 28 && u->nq < 32);
-	u->mute = br_get(br, 1);
+	u->mute = oa3_br_get(br, 1);
 
 	for (int ch = 0; ch < nch; ch++) {
 		memset(u->ch[ch].wl, 0, sizeof(u->ch[ch].wl));
@@ -867,7 +867,7 @@ static int decode_unit(BitReader *br, A3pUnit *u, int nch)
 	if (u->used_qu) {
 		for (int ch = 0; ch < nch; ch++)
 			FAIL(decode_sf(br, u, ch));
-		u->use_full_table = br_get(br, 1);
+		u->use_full_table = oa3_br_get(br, 1);
 		for (int ch = 0; ch < nch; ch++)
 			FAIL(decode_code_tables(br, u, ch));
 	}
@@ -880,10 +880,10 @@ static int decode_unit(BitReader *br, A3pUnit *u, int nch)
 		subband_flags(br, u->ch[ch].wnd_shape, u->num_subbands);
 	FAIL(decode_gain(br, u, nch));
 	FAIL(decode_tones(br, u, nch));
-	u->noise_present = br_get(br, 1);
+	u->noise_present = oa3_br_get(br, 1);
 	if (u->noise_present) {
-		u->noise_level = br_get(br, 4);
-		u->noise_table = br_get(br, 4);
+		u->noise_level = oa3_br_get(br, 4);
+		u->noise_table = oa3_br_get(br, 4);
 	}
 	return br->overrun ? -1 : 0;
 }
@@ -892,26 +892,26 @@ static void export(const A3pUnit *u, int nch, Params *ps)
 {
 	int v[2048];
 
-	params_add(ps, &u->nq, 1, "nq");
-	params_add(ps, &u->mute, 1, "mute");
-	params_add(ps, &u->used_qu, 1, "used_qu");
-	params_add(ps, &u->use_full_table, 1, "full_table");
+	oa3_params_add(ps, &u->nq, 1, "nq");
+	oa3_params_add(ps, &u->mute, 1, "mute");
+	oa3_params_add(ps, &u->used_qu, 1, "used_qu");
+	oa3_params_add(ps, &u->use_full_table, 1, "full_table");
 	for (int ch = 0; ch < nch; ch++) {
 		const A3pChannel *c = &u->ch[ch];
 		int gn[16], glev[112], gloc[112], ng = 0;
 
-		params_add(ps, &c->wl_mode, 1, "ch%d.wl_mode", ch);
-		params_add(ps, c->wl, 32, "ch%d.wl", ch);
-		params_add(ps, &c->sf_mode, 1, "ch%d.sf_mode", ch);
-		params_add(ps, c->sf, u->used_qu, "ch%d.sf", ch);
-		params_add(ps, &c->table_type, 1, "ch%d.table_type", ch);
-		params_add(ps, &c->ct_mode, 1, "ch%d.ct_mode", ch);
-		params_add(ps, c->ct, u->used_qu, "ch%d.ct", ch);
+		oa3_params_add(ps, &c->wl_mode, 1, "ch%d.wl_mode", ch);
+		oa3_params_add(ps, c->wl, 32, "ch%d.wl", ch);
+		oa3_params_add(ps, &c->sf_mode, 1, "ch%d.sf_mode", ch);
+		oa3_params_add(ps, c->sf, u->used_qu, "ch%d.sf", ch);
+		oa3_params_add(ps, &c->table_type, 1, "ch%d.table_type", ch);
+		oa3_params_add(ps, &c->ct_mode, 1, "ch%d.ct_mode", ch);
+		oa3_params_add(ps, c->ct, u->used_qu, "ch%d.ct", ch);
 		for (int i = 0; i < 2048; i++)
 			v[i] = c->spec[i];
-		params_add(ps, v, 2048, "ch%d.spec", ch);
-		params_add(ps, c->power_levs, 5, "ch%d.power", ch);
-		params_add(ps, c->wnd_shape, 16, "ch%d.window", ch);
+		oa3_params_add(ps, v, 2048, "ch%d.spec", ch);
+		oa3_params_add(ps, c->power_levs, 5, "ch%d.power", ch);
+		oa3_params_add(ps, c->wnd_shape, 16, "ch%d.window", ch);
 		for (int sb = 0; sb < 16; sb++) {
 			gn[sb] = c->gain[sb].num_points;
 			for (int i = 0; i < gn[sb]; i++, ng++) {
@@ -919,19 +919,19 @@ static void export(const A3pUnit *u, int nch, Params *ps)
 				gloc[ng] = c->gain[sb].loc[i];
 			}
 		}
-		params_add(ps, &c->num_gain_subbands, 1, "ch%d.gain.subbands", ch);
-		params_add(ps, gn, 16, "ch%d.gain.n", ch);
-		params_add(ps, glev, ng, "ch%d.gain.lev", ch);
-		params_add(ps, gloc, ng, "ch%d.gain.loc", ch);
+		oa3_params_add(ps, &c->num_gain_subbands, 1, "ch%d.gain.subbands", ch);
+		oa3_params_add(ps, gn, 16, "ch%d.gain.n", ch);
+		oa3_params_add(ps, glev, ng, "ch%d.gain.lev", ch);
+		oa3_params_add(ps, gloc, ng, "ch%d.gain.loc", ch);
 		for (int sb = 0; sb < 16; sb++)
 			v[sb] = u->tones_present && sb < u->num_tone_bands ? c->tones[sb].num_wavs : 0;
-		params_add(ps, v, 16, "ch%d.tones.n", ch);
+		oa3_params_add(ps, v, 16, "ch%d.tones.n", ch);
 	}
 	if (nch == 2) {
-		params_add(ps, u->swap, 16, "swap");
-		params_add(ps, u->negate, 16, "negate");
+		oa3_params_add(ps, u->swap, 16, "swap");
+		oa3_params_add(ps, u->negate, 16, "negate");
 	}
-	params_add(ps, &u->tones_present, 1, "tones");
+	oa3_params_add(ps, &u->tones_present, 1, "tones");
 	if (u->tones_present) {
 		int fr[48], amp[48], ph[48];
 
@@ -940,20 +940,20 @@ static void export(const A3pUnit *u, int nch, Params *ps)
 			amp[i] = u->waves[i].amp_sf;
 			ph[i] = u->waves[i].phase;
 		}
-		params_add(ps, &u->num_tone_bands, 1, "tones.bands");
-		params_add(ps, fr, u->tones_index, "tones.freq");
-		params_add(ps, amp, u->tones_index, "tones.amp");
-		params_add(ps, ph, u->tones_index, "tones.phase");
+		oa3_params_add(ps, &u->num_tone_bands, 1, "tones.bands");
+		oa3_params_add(ps, fr, u->tones_index, "tones.freq");
+		oa3_params_add(ps, amp, u->tones_index, "tones.amp");
+		oa3_params_add(ps, ph, u->tones_index, "tones.phase");
 		if (nch == 2) {
-			params_add(ps, u->tone_sharing, 16, "tones.sharing");
-			params_add(ps, u->tone_master, 16, "tones.master");
-			params_add(ps, u->invert_phase, 16, "tones.invert");
+			oa3_params_add(ps, u->tone_sharing, 16, "tones.sharing");
+			oa3_params_add(ps, u->tone_master, 16, "tones.master");
+			oa3_params_add(ps, u->invert_phase, 16, "tones.invert");
 		}
 	}
-	params_add(ps, &u->noise_present, 1, "noise");
+	oa3_params_add(ps, &u->noise_present, 1, "noise");
 	if (u->noise_present) {
-		params_add(ps, &u->noise_level, 1, "noise.level");
-		params_add(ps, &u->noise_table, 1, "noise.table");
+		oa3_params_add(ps, &u->noise_level, 1, "noise.level");
+		oa3_params_add(ps, &u->noise_table, 1, "noise.table");
 	}
 }
 
@@ -973,15 +973,15 @@ int atrac3plus_parse_frame(const uint8_t *frame, const At3Format *fmt, Params *p
 	int type;
 
 	atrac3p_init_tables();
-	params_clear(ps);
-	br_init(&br, frame, fmt->block_align);
-	FAIL(br_get(&br, 1));
-	type = br_get(&br, 2);
+	oa3_params_clear(ps);
+	oa3_br_init(&br, frame, fmt->frame_bytes);
+	FAIL(oa3_br_get(&br, 1));
+	type = oa3_br_get(&br, 2);
 	FAIL(type != (fmt->channels == 2 ? A3P_UNIT_STEREO : A3P_UNIT_MONO));
 	memset(&u, 0, sizeof(u));
 	u.type = type;
 	FAIL(decode_unit(&br, &u, type + 1));
 	export(&u, type + 1, ps);
-	FAIL(br_get(&br, 2) != A3P_UNIT_END);
+	FAIL(oa3_br_get(&br, 2) != A3P_UNIT_END);
 	return br.overrun ? -1 : 0;
 }

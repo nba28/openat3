@@ -8,7 +8,7 @@
 
 #include "dsp.h"
 
-void mdct_init(Mdct *m, int n)
+void oa3_mdct_init(Mdct *m, int n)
 {
 	memset(m, 0, sizeof(*m));
 	m->n = n;
@@ -58,7 +58,7 @@ static void dct4(const Mdct *m, double *u)
 }
 
 /* The basis' symmetries fold 2n samples to the n a DCT-IV takes. */
-void mdct_forward(const Mdct *m, const float *in, const float *win, double scale, float *out)
+void oa3_mdct_forward(const Mdct *m, const float *in, const float *win, double scale, float *out)
 {
 	int n = m->n, h = n / 2;
 	double x[2 * MDCT_MAX], u[MDCT_MAX];
@@ -74,7 +74,7 @@ void mdct_forward(const Mdct *m, const float *in, const float *win, double scale
 		out[k] = (float)(u[k] * scale);
 }
 
-void mdct_inverse(const Mdct *m, const float *in, double scale, float *out)
+void oa3_mdct_inverse(const Mdct *m, const float *in, double scale, float *out)
 {
 	int n = m->n, h = n / 2;
 	double u[MDCT_MAX];

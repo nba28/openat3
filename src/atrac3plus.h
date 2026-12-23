@@ -87,9 +87,4 @@ typedef struct {
 } Ipqf;
 void atrac3p_ipqf(Ipqf *h, const float *in, float *out);
 
-/* As atrac3_encode() for ATRAC3plus: in[ch] starts ATRAC3P_DELAY samples
- * early and must extend 9 frames past the last (the analysis looks ahead). */
-int atrac3plus_encode(const At3Format *fmt, const float *const *in, long frames,
-                      uint8_t *out);
-
 #endif

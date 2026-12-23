@@ -25,10 +25,10 @@ typedef struct {
 } Huff;
 
 /* From code lengths given per code. */
-void huff_from_lens(Huff *h, int n, const uint8_t *lens, int lens_stride,
+void oa3_huff_from_lens(Huff *h, int n, const uint8_t *lens, int lens_stride,
                     const uint8_t *syms, int syms_stride);
 /* From the number of codes of each length 1..12 (FFmpeg's ATRAC3plus form). */
-void huff_from_counts(Huff *h, const uint8_t counts[12], const uint8_t *syms);
+void oa3_huff_from_counts(Huff *h, const uint8_t counts[12], const uint8_t *syms);
 
 /* Length of the code for sym, 0 if it has none. */
 static inline int huff_len(const Huff *h, int sym)
@@ -47,6 +47,6 @@ static inline int huff_put(BitWriter *bw, const Huff *h, int sym)
 	return len;
 }
 /* Reads one code; returns its symbol or -1 on an invalid code. */
-int huff_get(BitReader *br, const Huff *h);
+int oa3_huff_get(BitReader *br, const Huff *h);
 
 #endif

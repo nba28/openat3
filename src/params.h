@@ -26,10 +26,10 @@ typedef struct {
 	int pool[PARAMS_POOL];
 } Params;
 
-void params_clear(Params *ps);
+void oa3_params_clear(Params *ps);
 /* name is printf-style; the list is copied. */
-void params_add(Params *ps, const int *v, int n, const char *name, ...);
-void params_print(FILE *f, const Params *ps);
+void oa3_params_add(Params *ps, const int *v, int n, const char *name, ...);
+void oa3_params_print(FILE *f, const Params *ps);
 
 typedef struct {
 	char name[24];
@@ -43,6 +43,6 @@ typedef struct {
 
 /* Counts equal entries of same-named lists; a list missing on one side,
  * or a shorter one, counts as disagreeing. */
-void agree_frame(Agreement *ag, const Params *a, const Params *b);
+void oa3_agree_frame(Agreement *ag, const Params *a, const Params *b);
 
 #endif

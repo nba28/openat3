@@ -167,15 +167,17 @@ static void make_wav(File *f, const WavSeed *s)
  * parser looks for first). */
 static void make_at3(const char *path, int kbps, int channels)
 {
+	uint8_t h[AT3_HEADER_MAX];
 	At3Format fmt;
 	FILE *out = fopen(path, "wb");
 
-	if (!out || at3_format(kbps, channels, &fmt) || at3_write_header(out, &fmt, 8 * 2048, 8, 2048, NULL)) {
+	if (!out || at3_format(kbps, channels, &fmt)) {
 		fprintf(stderr, "fuzz: cannot write %s\n", path);
 		exit(1);
 	}
-	for (int i = 0; i < 8 * fmt.block_align; i++)
-		fputc(i % fmt.block_align ? (int)rnd(256) : (channels == 2) << 5 | (int)rnd(32), out);
+	fwrite(h, 1, at3_header(h, &fmt, 8 * 2048, 8, 2048, NULL), out);
+	for (int i = 0; i < 8 * fmt.frame_bytes; i++)
+		fputc(i % fmt.frame_bytes ? (int)rnd(256) : (channels == 2) << 5 | (int)rnd(32), out);
 	fclose(out);
 }
 

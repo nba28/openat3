@@ -354,7 +354,7 @@ static void detect_channel1(A3Chan *c, float pk0[4][32])
 /* Band b's MDCT; odd bands are stored reversed. */
 static void transform(Atrac3Enc *e, int b, float *y, float *x)
 {
-	mdct_forward(&e->mdct, y, e->window, 1.0 / 128, x);
+	oa3_mdct_forward(&e->mdct, y, e->window, 1.0 / 128, x);
 	if (b & 1)
 		for (int k = 0; k < A3_BAND / 2; k++) {
 			float t = x[k];
@@ -607,7 +607,7 @@ int atrac3_unit_bits(const A3Unit *u, int side)
 {
 	BitWriter bw;
 
-	bw_init(&bw, NULL, 0);
+	oa3_bw_init(&bw, NULL, 0);
 	atrac3_put_unit(&bw, u, side);
 	return (int)bw.pos;
 }
@@ -641,7 +641,7 @@ Atrac3Enc *atrac3_enc_new(const At3Format *fmt)
 	e->fmt = *fmt;
 	e->nch = fmt->channels;
 	e->alg = fmt->kbps == 132 || (fmt->kbps == 66 && fmt->channels == 1);
-	e->unit_bytes = fmt->block_align / fmt->channels;
+	e->unit_bytes = fmt->frame_bytes / fmt->channels;
 	for (int b = 0; b < 4; b++) {   /* as the decoder starts */
 		e->mode[b] = e->code[b] = 3;
 		e->t[b] = 1;
@@ -651,7 +651,7 @@ Atrac3Enc *atrac3_enc_new(const At3Format *fmt)
 		double s = sin(M_PI * (j + 0.5) / 512);
 		e->window[j] = (float)(s * s);
 	}
-	mdct_init(&e->mdct, A3_BAND);
+	oa3_mdct_init(&e->mdct, A3_BAND);
 	return e;
 }
 
@@ -680,13 +680,13 @@ int atrac3_enc_block(Atrac3Enc *e, const float *const *in, uint8_t *out)
 	if (!e->frame++)
 		return 0;
 
-	memset(out, 0, e->fmt.block_align);
+	memset(out, 0, e->fmt.frame_bytes);
 	if (e->alg == 1) {
 		for (int ch = 0; ch < e->nch; ch++) {
 			memcpy(spec, e->ch[ch].spec, sizeof(spec));
 			atrac3_alloc1(&u, spec, e->ch[ch].pspec, e->ch[ch].gain, e->ch[ch].gain_prev);
 			fit_unit(&u, 0, e->unit_bytes * 8);
-			bw_init(&bw, out + ch * e->unit_bytes, e->unit_bytes);
+			oa3_bw_init(&bw, out + ch * e->unit_bytes, e->unit_bytes);
 			atrac3_put_unit(&bw, &u, 0);
 		}
 	} else if (!e->fmt.joint_stereo) {
@@ -697,11 +697,11 @@ int atrac3_enc_block(Atrac3Enc *e, const float *const *in, uint8_t *out)
 			memcpy(spec, e->ch[ch].spec, sizeof(spec));
 			atrac3_alloc0(&u, spec, &a);
 			fit_unit(&u, 0, e->unit_bytes * 8);
-			bw_init(&bw, out + ch * e->unit_bytes, e->unit_bytes);
+			oa3_bw_init(&bw, out + ch * e->unit_bytes, e->unit_bytes);
 			atrac3_put_unit(&bw, &u, 0);
 		}
 	} else {
-		int size = e->fmt.block_align, mid_bytes, side_bits;
+		int size = e->fmt.frame_bytes, mid_bytes, side_bits;
 		uint8_t side[4096];
 		A3AllocIn a = { mid_budget(e), 27, 0, 1, e->ch[0].gain_prev[0].n > 0, { { 0 } } };
 
@@ -709,7 +709,7 @@ int atrac3_enc_block(Atrac3Enc *e, const float *const *in, uint8_t *out)
 		memcpy(spec, e->ch[0].spec, sizeof(spec));
 		atrac3_alloc0(&u, spec, &a);
 		fit_unit(&u, 0, a.budget + 19);
-		bw_init(&bw, out, size);
+		oa3_bw_init(&bw, out, size);
 		atrac3_put_unit(&bw, &u, 0);
 		mid_bytes = (int)(bw.pos + 7) / 8;
 
@@ -723,7 +723,7 @@ int atrac3_enc_block(Atrac3Enc *e, const float *const *in, uint8_t *out)
 		atrac3_alloc0(&u, spec, &a);
 		side_bits = (size - mid_bytes) * 8 - 12;
 		fit_unit(&u, 1, side_bits);
-		bw_init(&bw, side, size - mid_bytes);
+		oa3_bw_init(&bw, side, size - mid_bytes);
 		bw_put(&bw, e->wcode_written, 4);
 		for (int b = 0; b < 4; b++)
 			bw_put(&bw, e->code[b], 2);

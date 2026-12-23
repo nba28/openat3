@@ -146,7 +146,7 @@ static void build_tables(void)
 		dft_cos[m] = cos(2 * M_PI * m / 128);
 		dft_sin[m] = sin(2 * M_PI * m / 128);
 	}
-	mdct_init(&mdct, SB);
+	oa3_mdct_init(&mdct, SB);
 }
 
 void atrac3plus_analysis_init(A3pAnalysis *a, const A3pConfig *cfg, int block)
@@ -471,7 +471,7 @@ int atrac3plus_gain_window(const A3pGain *prev, const A3pGain *now, float *w)
 
 static void transform(const float *x, int wind_id, int odd, float *out)
 {
-	mdct_forward(&mdct, x, mdct_win[wind_id], 1.0 / 64, out);
+	oa3_mdct_forward(&mdct, x, mdct_win[wind_id], 1.0 / 64, out);
 	if (odd)
 		for (int k = 0; k < SB / 2; k++) {
 			float t = out[k];

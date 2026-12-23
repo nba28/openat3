@@ -15,7 +15,7 @@ Huff atrac3p_spec_huff[112], atrac3p_gain_huff[11], atrac3p_tone_huff[7];
 
 static const uint8_t *build(Huff *h, const uint8_t *counts, const uint8_t *syms)
 {
-	huff_from_counts(h, counts, syms);
+	oa3_huff_from_counts(h, counts, syms);
 	return syms + h->n;
 }
 

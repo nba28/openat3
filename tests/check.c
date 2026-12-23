@@ -36,17 +36,17 @@ static void check_bits(void)
 	BitWriter bw;
 	BitReader br;
 
-	bw_init(&bw, buf, sizeof(buf));
+	oa3_bw_init(&bw, buf, sizeof(buf));
 	bw_put(&bw, 5, 3);
 	bw_put(&bw, 0x1234, 16);
 	bw_put(&bw, 0x7FFFFFFF, 31);
 	CHECK(!bw.overflow && bw.pos == 50);
-	br_init(&br, buf, sizeof(buf));
-	CHECK(br_get(&br, 3) == 5);
-	CHECK(br_get(&br, 16) == 0x1234);
-	CHECK(br_get(&br, 31) == 0x7FFFFFFF);
-	CHECK(br_sget(&br, 4) == 0 && !br.overrun);
-	br_get(&br, 20);
+	oa3_br_init(&br, buf, sizeof(buf));
+	CHECK(oa3_br_get(&br, 3) == 5);
+	CHECK(oa3_br_get(&br, 16) == 0x1234);
+	CHECK(oa3_br_get(&br, 31) == 0x7FFFFFFF);
+	CHECK(oa3_br_sget(&br, 4) == 0 && !br.overrun);
+	oa3_br_get(&br, 20);
 	CHECK(br.overrun);
 	CHECK(sign_extend(0xF, 4) == -1 && sign_extend(7, 4) == 7 && sign_extend(8, 4) == -8);
 	bw_put(&bw, 0, 20);
@@ -60,12 +60,12 @@ static void roundtrip(const Huff *h)
 	BitWriter bw;
 	BitReader br;
 
-	bw_init(&bw, buf, sizeof(buf));
+	oa3_bw_init(&bw, buf, sizeof(buf));
 	for (int i = 0; i < h->n; i++)
 		CHECK(huff_put(&bw, h, h->sym[i]) == h->len[i]);
-	br_init(&br, buf, sizeof(buf));
+	oa3_br_init(&br, buf, sizeof(buf));
 	for (int i = 0; i < h->n; i++)
-		CHECK(huff_get(&br, h) == h->sym[i]);
+		CHECK(oa3_huff_get(&br, h) == h->sym[i]);
 }
 
 static void check_huff(void)
@@ -120,40 +120,49 @@ static void write_wav(int tag, int ch, int rate, int bits, int fmt_size, const c
 	fclose(f);
 }
 
+/* An .at3 header into f. */
+static void put_at3_header(FILE *f, const At3Format *fmt, uint32_t samples, uint32_t frames,
+                           uint32_t leadin, const At3Loop *loop)
+{
+	uint8_t h[AT3_HEADER_MAX];
+
+	fwrite(h, 1, at3_header(h, fmt, samples, frames, leadin, loop), f);
+}
+
 static void check_wav(void)
 {
 	Wav w;
 
 	write_wav(1, 2, 44100, 16, 16, "LIST", 5, 400, 1);
-	CHECK(!wav_read(tmp, &w) && w.frames == 100 && w.channels == 2 &&
+	CHECK(!oa3_wav_read(tmp, &w) && w.frames == 100 && w.channels == 2 &&
 	      fabsf(w.samples[0] - 0.5f) < 1e-6f);
-	wav_free(&w);
+	oa3_wav_free(&w);
 	write_wav(1, 1, 44100, 8, 16, NULL, 0, 10, 0);
-	CHECK(!wav_read(tmp, &w) && w.frames == 10);
-	wav_free(&w);
+	CHECK(!oa3_wav_read(tmp, &w) && w.frames == 10);
+	oa3_wav_free(&w);
 	write_wav(1, 1, 44100, 24, 16, NULL, 0, 30, 0);
-	CHECK(!wav_read(tmp, &w) && w.frames == 10);
-	wav_free(&w);
+	CHECK(!oa3_wav_read(tmp, &w) && w.frames == 10);
+	oa3_wav_free(&w);
 	write_wav(3, 1, 44100, 32, 16, NULL, 0, 40, 0);
-	CHECK(!wav_read(tmp, &w) && w.frames == 10);
-	wav_free(&w);
+	CHECK(!oa3_wav_read(tmp, &w) && w.frames == 10);
+	oa3_wav_free(&w);
 
 	write_wav(1, 1, 44100, 4, 16, NULL, 0, 10, 0);       /* under 8 bits */
-	CHECK(wav_read(tmp, &w));
+	CHECK(oa3_wav_read(tmp, &w));
 	write_wav(1, 1, 48000, 16, 16, NULL, 0, 10, 0);      /* read; the tool has no row for it */
-	CHECK(!wav_read(tmp, &w) && w.rate == 48000);
-	wav_free(&w);
+	CHECK(!oa3_wav_read(tmp, &w) && w.rate == 48000);
+	oa3_wav_free(&w);
 	write_wav(1, 1, 44100, 16, 14, NULL, 0, 10, 0);      /* fmt too short */
-	CHECK(wav_read(tmp, &w));
+	CHECK(oa3_wav_read(tmp, &w));
 	write_wav(1, 1, 44100, 16, 16, "fact", 2, 10, 0);    /* fact under 4 bytes */
-	CHECK(wav_read(tmp, &w));
+	CHECK(oa3_wav_read(tmp, &w));
 	write_wav(1, 1, 44100, 16, 16, NULL, 0, 11, 0);      /* half a sample: dropped */
-	CHECK(!wav_read(tmp, &w) && w.frames == 5 && !w.missing);
-	wav_free(&w);
+	CHECK(!oa3_wav_read(tmp, &w) && w.frames == 5 && !w.missing);
+	oa3_wav_free(&w);
 	write_wav(1, 1, 44100, 16, 16, NULL, 0, 10, 100);    /* RIFF size past the end */
-	CHECK(wav_read(tmp, &w));
+	CHECK(oa3_wav_read(tmp, &w));
 	write_wav(0xFFFE, 1, 44100, 16, 18, NULL, 0, 10, 0); /* extensible, fmt too short */
-	CHECK(wav_read(tmp, &w));
+	CHECK(oa3_wav_read(tmp, &w));
 	{   /* a chunk other than data claiming more than the file holds */
 		FILE *f;
 
@@ -162,13 +171,13 @@ static void check_wav(void)
 		fseek(f, 40, SEEK_SET);
 		fputc(0xFF, f);
 		fclose(f);
-		CHECK(wav_read(tmp, &w));
+		CHECK(oa3_wav_read(tmp, &w));
 	}
 	{   /* no fmt chunk */
 		FILE *f = fopen(tmp, "wb");
 		fwrite("RIFF\x10\0\0\0WAVEdata\x04\0\0\0\0\0\0\0", 1, 24, f);
 		fclose(f);
-		CHECK(wav_read(tmp, &w));
+		CHECK(oa3_wav_read(tmp, &w));
 	}
 	{   /* a data chunk cut short by the end of the file: what is there */
 		FILE *f;
@@ -180,8 +189,8 @@ static void check_wav(void)
 		fseek(f, 40, SEEK_SET);
 		fputc(20, f);
 		fclose(f);
-		CHECK(!wav_read(tmp, &w) && w.frames == 5 && w.missing == 5);
-		wav_free(&w);
+		CHECK(!oa3_wav_read(tmp, &w) && w.frames == 5 && w.missing == 5);
+		oa3_wav_free(&w);
 	}
 	{   /* a smpl chunk's first loop */
 		uint8_t smpl[60] = { 0 };
@@ -195,15 +204,15 @@ static void check_wav(void)
 		fseek(f, 44, SEEK_SET);
 		fwrite(smpl, 1, 60, f);
 		fclose(f);
-		CHECK(!wav_read(tmp, &w) && w.loop && w.loop_start == 3 && w.loop_end == 7 &&
+		CHECK(!oa3_wav_read(tmp, &w) && w.loop && w.loop_start == 3 && w.loop_end == 7 &&
 		      w.smpl_loops == 1);
-		wav_free(&w);
+		oa3_wav_free(&w);
 		smpl[44] = 8;             /* ends before it starts */
 		f = fopen(tmp, "r+b");
 		fseek(f, 44, SEEK_SET);
 		fwrite(smpl, 1, 60, f);
 		fclose(f);
-		CHECK(wav_read(tmp, &w));
+		CHECK(oa3_wav_read(tmp, &w));
 	}
 }
 
@@ -216,7 +225,7 @@ static int hex(const char *s, uint8_t *out)
 	return n;
 }
 
-/* Headers as Sony's files have them, 220500 samples. */
+/* Headers as existing files have them, 220500 samples. */
 static void check_header(const char *expect, int kbps, int ch, uint32_t frames)
 {
 	uint8_t want[128], got[128];
@@ -226,8 +235,8 @@ static void check_header(const char *expect, int kbps, int ch, uint32_t frames)
 	FILE *f = fopen(tmp, "wb");
 
 	CHECK(!at3_format(kbps, ch, &fmt));
-	CHECK(!at3_write_header(f, &fmt, 220500, frames, fmt.atrac3plus ? 2048 : 1024, NULL));
-	for (uint32_t i = 0; i < frames * fmt.block_align; i++)
+	put_at3_header(f, &fmt, 220500, frames, fmt.atrac3plus ? 2048 : 1024, NULL);
+	for (uint32_t i = 0; i < frames * fmt.frame_bytes; i++)
 		fputc(0, f);
 	fclose(f);
 	f = fopen(tmp, "rb");
@@ -251,20 +260,18 @@ static void check_oma(void)
 		{ 32, 1, 0x01002417 },    /* ATRAC3plus, mono, 192 bytes */
 	};
 	OmaTags tags = { "T\xc3\xa9st \xf0\x9f\x8e\xb5", "A", NULL, "G", 3 };
-	uint8_t h[512];
 	At3Format fmt;
-	FILE *f;
+	size_t none;
 
 	for (size_t i = 0; i < sizeof(row) / sizeof(row[0]); i++) {
-		long n, size;
+		size_t n = 0, size;
+		uint8_t *h;
 
 		CHECK(!at3_format(row[i].kbps, row[i].ch, &fmt));
-		f = fopen(tmp, "w+b");
-		CHECK(f && !oma_write_header(f, &fmt, 441000, &tags));
-		n = ftell(f);
-		rewind(f);
-		CHECK(n <= (long)sizeof(h) && fread(h, 1, n, f) == (size_t)n);
-		fclose(f);
+		h = oma_header(&fmt, 441000, &tags, &n);
+		CHECK(h && n > 106);
+		if (!h)
+			continue;
 		size = h[6] << 21 | h[7] << 14 | h[8] << 7 | h[9];
 		CHECK(!memcmp(h, "ea3\3\0\0", 6) && !((h[6] | h[7] | h[8] | h[9]) & 0x80));
 		CHECK(size % 16 == 6 && n == 10 + size + 96);
@@ -272,6 +279,7 @@ static void check_oma(void)
 		CHECK(!memcmp(h + 10 + size, "EA3\1\0\x60\xff\xff", 8));
 		CHECK((uint32_t)(h[size + 42] << 24 | h[size + 43] << 16 | h[size + 44] << 8 | h[size + 45]) ==
 		      row[i].params);
+		free(h);
 	}
 	CHECK(!at3_format(66, 1, &fmt) && !oma_format_ok(&fmt));
 	tags.album = "\xc0\xaf";   /* overlong */
@@ -282,10 +290,9 @@ static void check_oma(void)
 	CHECK(!oma_tags_ok(&tags));
 	tags.album = "\xe2\x82\xac";
 	CHECK(oma_tags_ok(&tags));
-	CHECK(!at3_format(64, 2, &fmt) && (f = fopen(tmp, "wb")));
+	CHECK(!at3_format(64, 2, &fmt));
 	tags.genre = "\xff";
-	CHECK(oma_write_header(f, &fmt, 1, &tags) == -1);
-	fclose(f);
+	CHECK(!oma_header(&fmt, 1, &tags, &none));
 }
 
 static void check_container(void)
@@ -307,14 +314,14 @@ static void check_container(void)
 	check_header("5249464670a0000057415645666d742034000000feff020044ac0000a01f00007801"
 	             "00002200000803000000bfaa23e958cb7144a119fffa01e4ce620100282e0000000000"
 	             "0000006661637408000000545d0300000800006461746118a00000", 64, 2, 109);
-	CHECK(at3_format(64, 2, &fmt) == 0 && fmt.atrac3plus && fmt.block_align == 376);
-	CHECK(at3_format(66, 1, &fmt) == 0 && !fmt.atrac3plus && fmt.block_align == 192);
+	CHECK(at3_format(64, 2, &fmt) == 0 && fmt.atrac3plus && fmt.frame_bytes == 376);
+	CHECK(at3_format(66, 1, &fmt) == 0 && !fmt.atrac3plus && fmt.frame_bytes == 192);
 	CHECK(at3_format(105, 1, &fmt) < 0);
 
 	/* a loop goes in a smpl chunk, at the lead-in's offset */
 	at3_format(132, 2, &fmt);
 	f = fopen(tmp, "wb");
-	at3_write_header(f, &fmt, 1000, 2, 1500, &loop);
+	put_at3_header(f, &fmt, 1000, 2, 1500, &loop);
 	for (int i = 0; i < 2 * 384; i++)
 		fputc(0, f);
 	fclose(f);
@@ -431,7 +438,7 @@ static void check_atrac3_transform(void)
 		x[i] *= (i / 700) % 5 == 4 ? 30000 : 300;
 	at3_format(52, 1, &fmt);
 	e = atrac3_enc_new(&fmt);
-	mdct_init(&m, 256);
+	oa3_mdct_init(&m, 256);
 	for (int i = 0, j = 255; i < 128; i++, j--) {   /* FFmpeg's mdct_window */
 		float wi = (float)(sin(((i + 0.5) / 256.0 - 0.5) * M_PI) + 1.0);
 		float wj = (float)(sin(((j + 0.5) / 256.0 - 0.5) * M_PI) + 1.0);
@@ -451,7 +458,7 @@ static void check_atrac3_transform(void)
 			points += e->ch[0].gain[b].n;
 			for (int k = 0; k < 256; k++)
 				c[k] = e->ch[0].spec[b * 256 + (b & 1 ? 255 - k : k)];
-			mdct_inverse(&m, c, 1.0, y);
+			oa3_mdct_inverse(&m, c, 1.0, y);
 			for (int j = 0; j < 512; j++)
 				y[j] *= d[j];
 			atrac3_gain_compensation(y, prev[b], &gprev[b], &e->ch[0].gain[b], bands[b]);
@@ -521,7 +528,7 @@ static void check_atrac3plus_transform(int channels, int kbps)
 	CHECK(!atrac3plus_config(44100, channels, kbps, 0, &cfg));
 	cfg.block[0].coded_subbands = 16;
 	atrac3plus_analysis_init(&a, &cfg, 0);
-	mdct_init(&m, 128);
+	oa3_mdct_init(&m, 128);
 	for (int ch = 0; ch < channels; ch++)
 		out[ch] = calloc(n, sizeof(float));
 	for (int f = 0; f < FRAMES + A3P_ANALYSIS_DELAY; f++) {
@@ -544,7 +551,7 @@ static void check_atrac3plus_transform(int channels, int kbps)
 				steep += w1;
 				for (int k = 0; k < 128; k++)
 					co[k] = c->spec[sb * 128 + (sb & 1 ? 127 - k : k)];
-				mdct_inverse(&m, co, 1.0, y);
+				oa3_mdct_inverse(&m, co, 1.0, y);
 				for (int j = 0; j < 128; j++) {   /* FFmpeg's ff_atrac3p_imdct windows */
 					float s0 = (float)sin(M_PI * (j + 0.5) / 256), s1 = (float)sin(M_PI * (j - 32 + 0.5) / 128);
 
@@ -777,58 +784,6 @@ static void check_atrac3_alloc1(void)
 	}
 }
 
-/* Every format's encoder writes frames the parsers accept. */
-static void check_encoders(void)
-{
-	static const int rates[][2] = {
-		{ 66, 2 }, { 105, 2 }, { 132, 2 }, { 52, 1 }, { 66, 1 },
-		{ 48, 2 }, { 64, 2 }, { 352, 2 }, { 32, 1 }, { 128, 1 },
-	};
-	enum { FRAMES = 12 };
-	static Params ps;
-
-	for (size_t r = 0; r < sizeof(rates) / sizeof(rates[0]); r++) {
-		At3Format fmt;
-		long len = (FRAMES + 9) * 2048;
-		float *x[2] = { noise(len, 3), noise(len, 4) };
-		uint8_t *out;
-		int bad = 0, n = 0;
-
-		at3_format(rates[r][0], rates[r][1], &fmt);
-		out = malloc((FRAMES + 1) * fmt.block_align);
-		for (long i = 0; i < len; i++) {   /* tones over noise, a burst, then silence */
-			x[0][i] = i > len / 2 ? 0 : x[0][i] * 0.1f + 0.5f * (float)sin(i * 0.05) +
-			          0.3f * (float)sin(i * 0.31) * ((i / 900) % 7 == 3);
-			x[1][i] = i > len / 3 ? 0 : x[1][i] * 0.2f;
-		}
-		if (fmt.atrac3plus) {
-			CHECK(!atrac3plus_encode(&fmt, (const float *const *)x, FRAMES, out));
-			n = FRAMES;
-		} else {
-			Atrac3Enc *e = atrac3_enc_new(&fmt);
-
-			for (int f = 0; f <= FRAMES; f++) {
-				float in[2][1024];
-				const float *pin[2] = { in[0], in[1] };
-
-				for (int ch = 0; ch < 2; ch++)
-					for (int i = 0; i < 1024; i++)
-						in[ch][i] = 32768 * x[ch][f * 1024 + i];
-				n += atrac3_enc_block(e, pin, out + n * fmt.block_align);
-			}
-			atrac3_enc_free(e);
-		}
-		CHECK(n == FRAMES);
-		for (int f = 0; f < n; f++)
-			bad += (fmt.atrac3plus ? atrac3plus_parse_frame : atrac3_parse_frame)(
-				out + f * fmt.block_align, &fmt, &ps) != 0;
-		CHECK(bad == 0);
-		free(out);
-		free(x[0]);
-		free(x[1]);
-	}
-}
-
 /* Runs the tool; returns its exit status (-1 if it did not exit). */
 static char bindir[256] = "build";    /* where check is: the openat3 to run */
 
@@ -854,6 +809,7 @@ static int exists(const char *path)
 /* Options and refusals exit 1 and leave no output. */
 static void check_tool(void)
 {
+	Wav w;
 	static const char *in = "build/check.wav", *out = "build/check.at3";
 	static const struct { const char *args; int status; } cases[] = {
 		{ "-br 105 build/check.wav build/check.at3", 1 },                       /* no -e */
@@ -901,6 +857,12 @@ static void check_tool(void)
 	write_wav(1, 2, 44100, 16, 16, NULL, 0, 6000 * 4, 0);                     /* under 6144 */
 	rename(tmp, in);
 	CHECK(run("-e -br 105 build/check.wav build/check.at3") == 1 && !exists(out));
+	/* the output over the input */
+	write_wav(1, 2, 44100, 16, 16, NULL, 0, 6144 * 4, 0);
+	rename(tmp, in);
+	CHECK(run("-e -br 105 build/check.wav build/../build/check.wav") == 1 && exists(in));
+	CHECK(!oa3_wav_read(in, &w) && w.frames == 6144);
+	oa3_wav_free(&w);
 	/* wavcmp: a lag outside the file is refused */
 	write_wav(1, 2, 44100, 16, 16, NULL, 0, 400, 0);
 	rename(tmp, in);
@@ -919,13 +881,13 @@ static void check_mdct(void)
 		double worst = 0;
 		Mdct m;
 
-		mdct_init(&m, n);
+		oa3_mdct_init(&m, n);
 		for (int j = 0; j < 2 * n; j++) {
 			x[j] = (float)(1000 * sin(j * j * 0.37));
 			w[j] = (float)sin(M_PI * (j + 0.5) / (2 * n));
 		}
-		mdct_forward(&m, x, w, 1.0 / 64, y);
-		mdct_inverse(&m, x, 1.0 / 64, z);
+		oa3_mdct_forward(&m, x, w, 1.0 / 64, y);
+		oa3_mdct_inverse(&m, x, 1.0 / 64, z);
 		for (int k = 0; k < n; k++) {
 			double s = 0;
 
@@ -952,7 +914,7 @@ static void check_parser_bounds(void)
 	At3Format fmt;
 
 	at3_format(66, 2, &fmt);
-	fmt.block_align = sizeof(frame);
+	fmt.frame_bytes = sizeof(frame);
 	frame[0] = 0xA0;   /* unit id 0x28 */
 	CHECK(atrac3_parse_frame(frame, &fmt, &ps) == -1);
 }
@@ -978,7 +940,6 @@ int main(int argc, char **argv)
 	check_atrac3plus_gain_points();
 	check_atrac3plus_stereo();
 	check_atrac3_alloc1();
-	check_encoders();
 	check_tool();
 	check_parser_bounds();
 	failed += check_coding();

@@ -26,7 +26,7 @@ typedef struct {
 } BitReader;
 
 /* Clears buf. A writer of size 0 only counts bits. */
-void bw_init(BitWriter *bw, uint8_t *buf, size_t size);
+void oa3_bw_init(BitWriter *bw, uint8_t *buf, size_t size);
 /* Writes the low n bits of val, 0 <= n <= 32. */
 static inline void bw_put(BitWriter *bw, uint32_t val, int n)
 {
@@ -40,12 +40,12 @@ static inline void bw_put(BitWriter *bw, uint32_t val, int n)
 			bw->buf[bw->pos >> 3] |= 0x80 >> (bw->pos & 7);
 }
 
-void br_init(BitReader *br, const uint8_t *buf, size_t size);
+void oa3_br_init(BitReader *br, const uint8_t *buf, size_t size);
 /* Reads n bits, 0 <= n <= 32; reads past the end give 0 bits. */
-uint32_t br_get(BitReader *br, int n);
+uint32_t oa3_br_get(BitReader *br, int n);
 /* Reads n bits as a two's complement number. */
-int32_t br_sget(BitReader *br, int n);
-size_t br_left(const BitReader *br);
+int32_t oa3_br_sget(BitReader *br, int n);
+size_t oa3_br_left(const BitReader *br);
 
 static inline int32_t sign_extend(uint32_t val, int bits)
 {

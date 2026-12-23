@@ -25,7 +25,7 @@ int main(int argc, char **argv)
 		fprintf(stderr, "usage: wavcmp ref.wav test.wav [LAG [SCALE]]\n");
 		return 2;
 	}
-	if ((err = wav_read(argv[1], &a)) || (err = wav_read(argv[2], &b))) {
+	if ((err = oa3_wav_read(argv[1], &a)) || (err = oa3_wav_read(argv[2], &b))) {
 		fprintf(stderr, "wavcmp: %s\n", err);
 		return 1;
 	}
@@ -34,10 +34,10 @@ int main(int argc, char **argv)
 		return 1;
 	}
 	if (lag < 0 || lag > b.frames) {
-		fprintf(stderr, "wavcmp: LAG must be 0..%ld\n", b.frames);
+		fprintf(stderr, "wavcmp: LAG must be 0..%lld\n", (long long)b.frames);
 		return 1;
 	}
-	n = b.frames - lag < a.frames ? b.frames - lag : a.frames;
+	n = (long)(b.frames - lag < a.frames ? b.frames - lag : a.frames);
 	if (n < 0)
 		n = 0;
 	for (long i = 0; i < n * a.channels; i++) {

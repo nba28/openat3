@@ -10,7 +10,6 @@
 #define OPENAT3_OMA_H
 
 #include <stdint.h>
-#include <stdio.h>
 
 #include "riff.h"
 
@@ -25,9 +24,10 @@ int oma_format_ok(const At3Format *fmt);
 /* Whether every tag is valid UTF-8. */
 int oma_tags_ok(const OmaTags *tags);
 
-/* Writes everything before the frames: the "ea3" tag block, then the 96-byte
- * EA3 header. samples gives the tags' length. Returns 0, or -1 on a write
- * error, a format .oma can't hold or a tag that isn't valid UTF-8. */
-int oma_write_header(FILE *f, const At3Format *fmt, uint32_t samples, const OmaTags *tags);
+/* Makes everything before the frames: the "ea3" tag block, then the 96-byte
+ * EA3 header. samples gives the tags' length. Returns a new buffer, or NULL
+ * when out of memory, for a format .oma can't hold or a tag that isn't valid
+ * UTF-8. */
+uint8_t *oma_header(const At3Format *fmt, uint32_t samples, const OmaTags *tags, size_t *out_size);
 
 #endif

@@ -5,23 +5,27 @@
  * openat3 -e [-br KBPS] [-loop START END | -wholeloop] in.wav out.at3
  * openat3 -e [-br KBPS] [-title T] [-artist A] [-album A] [-genre G] [-track N] in.wav out.oma
  *
- * The command line, the encoders' lead-in and flush, and loops.
+ * The command line, on the library's interface.
  */
 
+#include <limits.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#ifndef _WIN32
+#include <sys/stat.h>
+#endif
 
-#include "atrac3.h"
-#include "atrac3plus.h"
-#include "oma.h"
+#include "openat3.h"
 #include "riff.h"
 
 static int fail(const char *fmt, ...)
 {
+	const openat3_format *all;
 	va_list ap;
+	int n;
 
 	fprintf(stderr, "openat3: ");
 	va_start(ap, fmt);
@@ -36,103 +40,86 @@ static int fail(const char *fmt, ...)
 	        "  -title ...       tags, UTF-8 (.oma only)\n"
 	        "an output file named .oma gets the OpenMG container (no ATRAC3 mono), else .at3\n"
 	        "formats:\n");
-	at3_print_formats(stderr);
+	all = openat3_formats(&n);
+	for (int i = 0; i < n; i++)
+		fprintf(stderr, "  %-10s %3d kbps, %s, 44100 Hz\n", all[i].atrac3plus ? "ATRAC3plus" : "ATRAC3",
+		        all[i].kbps, all[i].channels == 2 ? "stereo" : "mono");
 	return 1;
 }
 
-static int number(const char *s, long *v)
+static int number(const char *s, long long *v)
 {
 	char *end;
 
-	*v = strtol(s, &end, 10);
+	*v = strtoll(s, &end, 10);
 	return *end || end == s;
 }
 
-/* What the encoder is fed: z zeros, the WAV, then (a loop that runs to the
- * end of a long enough WAV) the loop again from its start, else zeros. */
-typedef struct {
-	const Wav *wav;
-	long z, start, len;   /* loop start and length when it fills */
-} Stream;
-
-static float sample(const Stream *st, long t, int ch)
+/* The input, kept from being overwritten: it is still read while the output is
+ * written. */
+static int same_file(const char *in, const char *out)
 {
-	long i = t - st->z;
+#ifdef _WIN32
+	char a[4096], b[4096];
 
-	if (i < 0)
-		return 0;
-	if (i >= st->wav->frames) {
-		if (!st->len)
-			return 0;
-		i = st->start + (i - st->wav->frames) % st->len;
-	}
-	return st->wav->samples[i * st->wav->channels + ch];
+	return _fullpath(a, in, sizeof(a)) && _fullpath(b, out, sizeof(b)) && !_stricmp(a, b);
+#else
+	struct stat a, b;
+
+	return !stat(in, &a) && !stat(out, &b) && a.st_dev == b.st_dev && a.st_ino == b.st_ino;
+#endif
 }
 
-/* Returns the frames written, or -1. */
-static long encode_atrac3(const At3Format *fmt, const Stream *st, long leadin, uint8_t **data)
+/* Everything from the open WAV into f. Returns 0, or an error. */
+enum { READ_FAILED = 1, WRITE_FAILED };
+static int encode(Wav *wav, FILE *f, openat3_container container, int kbps, const openat3_options *opt)
 {
-	long total = st->z + st->wav->frames, blocks = (total + 1023) / 1024;
-	long r = total - (blocks - 1) * 1024, extra = st->len ? 2 : r >= 886 ? 3 : 2;
-	int dropped = leadin - ATRAC3_OFFSET < 1024, nch = fmt->channels;
-	long frames = blocks + extra - 1 - dropped, n = 0;
-	Atrac3Enc *e = atrac3_enc_new(fmt);
-	static float in[2][1024];
-	const float *pin[2] = { in[0], in[1] };
+	enum { CHUNK = 16384 };
+	openat3_encoder *e = NULL;
+	const openat3_format *fmt = openat3_find_format(kbps, wav->channels);
+	float *pcm = malloc(sizeof(float) * CHUNK * wav->channels);
+	uint8_t *out = NULL;
+	size_t size;
+	long n, frames;
+	int err = openat3_header(container, kbps, wav->channels, opt, (uint64_t)wav->frames, &out, &size);
 
-	*data = malloc((size_t)frames * fmt->block_align);
-	if (!e || !*data) {
-		atrac3_enc_free(e);
-		return -1;
+	if (!err && fwrite(out, 1, size, f) != size)
+		err = WRITE_FAILED;
+	openat3_free(out);
+	out = NULL;
+	if (!err && (e = openat3_open(kbps, wav->channels, opt, &err))) {
+		size = openat3_out_size(e, CHUNK);
+		out = malloc(size);
+		if (!pcm || !out)
+			err = OPENAT3_ERR_MEMORY;
 	}
-	for (long k = 0; k < blocks + extra; k++) {
-		for (int ch = 0; ch < nch; ch++)
-			for (int i = 0; i < 1024; i++)
-				in[ch][i] = 32768 * sample(st, k * 1024 + i, ch);
-		if (atrac3_enc_block(e, pin, *data + n * fmt->block_align)) {
-			if (dropped)   /* the lead block's own frame */
-				dropped = 0;
-			else
-				n++;
+	while (!err) {
+		if ((n = oa3_wav_next(wav, pcm, CHUNK)) < 0) {
+			err = READ_FAILED;
+			break;
 		}
+		frames = n ? openat3_encode_f32(e, pcm, n, out, size) : openat3_finish(e, out, size);
+		if (frames < 0)
+			err = (int)frames;
+		else if (fwrite(out, fmt->frame_bytes, frames, f) != (size_t)frames)
+			err = WRITE_FAILED;
+		if (!n)
+			break;
 	}
-	atrac3_enc_free(e);
-	return n == frames ? frames : -1;
-}
-
-/* The encoder takes the signal in decoder-output time. */
-static long encode_atrac3plus(const At3Format *fmt, const Stream *st, uint8_t **data)
-{
-	long total = st->z + st->wav->frames, blocks = (total + 2047) / 2048;
-	long r = total - (blocks - 1) * 2048, flush = st->len ? 8 : (14336 + 367 + r) / 2048 + 1;
-	long frames = blocks - 7 + flush, len = (frames + 9) * 2048;   /* its analysis looks ahead */
-	float *x[2] = { NULL, NULL };
-	int err = 0;
-
-	*data = malloc((size_t)frames * fmt->block_align);
-	for (int ch = 0; ch < fmt->channels; ch++)
-		if ((x[ch] = malloc(len * sizeof(float))))
-			for (long i = 0; i < len; i++)
-				x[ch][i] = sample(st, i - ATRAC3P_DELAY, ch);
-	err = !*data || !x[0] || (fmt->channels == 2 && !x[1]) ||
-	      atrac3plus_encode(fmt, (const float *const *)x, frames, *data);
-	free(x[0]);
-	free(x[1]);
-	return err ? -1 : frames;
+	openat3_close(e);
+	free(out);
+	free(pcm);
+	return err;
 }
 
 int main(int argc, char **argv)
 {
 	const char *path[2] = { NULL, NULL };
-	long kbps = 128, start = 0, end = 0, frames, leadin;
-	int encode = 0, files = 0, loop = 0, whole = 0, oma, tagged = 0, bad;
-	OmaTags tags = { NULL, NULL, NULL, NULL, 0 };
+	long long kbps = 128, start = 0, end = 0, track = 0;
+	int encode_it = 0, files = 0, loop = 0, whole = 0, oma, tagged = 0, bad;
+	openat3_options opt = { 0 };
 	size_t n;
 	Wav wav;
-	At3Format fmt;
-	At3Loop at3loop = { 0, 0, 0 };
-	Stream st;
-	uint8_t *data = NULL;
 	const char *err;
 	FILE *f;
 
@@ -140,11 +127,11 @@ int main(int argc, char **argv)
 		const char *a = argv[i];
 
 		if (!strcmp(a, "-e"))
-			encode = 1;
+			encode_it = 1;
 		else if (!strcmp(a, "-d"))
 			return fail("decoding (-d) is not supported");
 		else if (!strcmp(a, "-br") || !strcmp(a, "-repeat")) {
-			long v;
+			long long v;
 
 			if (i + 1 >= argc)
 				return fail("%s needs a value", a);
@@ -173,17 +160,17 @@ int main(int argc, char **argv)
 				return fail("%s needs a value", a);
 			tagged = 1;
 			if (a[1] == 't' && a[2] == 'r') {
-				if (number(argv[++i], &tags.track) || tags.track < 0)
+				if (number(argv[++i], &track) || track < 0 || track > INT_MAX)
 					return fail("-track: not a number of at least 0: %s", argv[i]);
 			} else
-				*(a[1] == 't' ? &tags.title : a[2] == 'r' ? &tags.artist :
-				  a[1] == 'a' ? &tags.album : &tags.genre) = argv[++i];
+				*(a[1] == 't' ? &opt.title : a[2] == 'r' ? &opt.artist :
+				  a[1] == 'a' ? &opt.album : &opt.genre) = argv[++i];
 		} else if (files == 2)
 			return fail("more than two file names");
 		else
 			path[files++] = a;
 	}
-	if (!encode)
+	if (!encode_it)
 		return fail("no command (-e)");
 	if (files == 1)
 		return 0;   /* nothing to do */
@@ -196,20 +183,20 @@ int main(int argc, char **argv)
 		return fail(".oma has no loop points: -loop and -wholeloop are for .at3");
 	if (!oma && tagged)
 		return fail("tags are written to .oma files only");
-	if (!oma_tags_ok(&tags))
-		return fail("a tag is not valid UTF-8");
+	if (same_file(path[0], path[1]))
+		return fail("the output would overwrite the input");
 
-	if ((err = wav_read(path[0], &wav)))
+	if ((err = oa3_wav_open(path[0], &wav)))
 		return fail("%s: %s", path[0], err);
-	if (wav.rate != 44100 || at3_format((int)kbps, wav.channels, &fmt))
-		return fail("no format for %ld kbps, %d channel(s), %d Hz", kbps, wav.channels, wav.rate);
-	if (wav.frames < 6144)
+	if (wav.rate != 44100 || kbps < 0 || kbps > 1000 || !openat3_find_format((int)kbps, wav.channels))
+		return fail("no format for %lld kbps, %d channel(s), %d Hz", kbps, wav.channels, wav.rate);
+	if (wav.frames < OPENAT3_MIN_SAMPLES)
 		return fail("%s: under 6144 samples", path[0]);
 	if (wav.missing)
-		fprintf(stderr, "openat3: incomplete wav file, %ld samples missing\n", wav.missing);
+		fprintf(stderr, "openat3: incomplete wav file, %lld samples missing\n", (long long)wav.missing);
 	if (wav.smpl_loops > 1)
 		fprintf(stderr, "openat3: %d smpl chunks, the first one is used\n", wav.smpl_loops);
-	if (oma && !oma_format_ok(&fmt))
+	if (oma && wav.channels == 1 && !openat3_find_format((int)kbps, 1)->atrac3plus)
 		return fail("ATRAC3 in .oma is stereo only (mono: ATRAC3plus, or .at3)");
 	if (oma && wav.loop) {
 		fprintf(stderr, "openat3: .oma has no loop points: the WAV's loop is not kept\n");
@@ -227,39 +214,35 @@ int main(int argc, char **argv)
 		end = wav.loop_end;
 	}
 	if (loop && (end < start || end >= wav.frames))
-		return fail("loop %ld-%ld is not inside the %ld samples", start, end, wav.frames);
+		return fail("loop %lld-%lld is not inside the %lld samples", start, end, (long long)wav.frames);
 	if (loop && end - start + 1 < 6144)
-		return fail("too short loop length (%ld, at least 6144)", end - start + 1);
+		return fail("too short loop length (%lld, at least 6144)", end - start + 1);
 
-	/* the lead-in puts a loop's end at a frame's end */
-	if (!fmt.atrac3plus)
-		leadin = loop ? 2047 - (ATRAC3_DELAY + end) % 1024 : 1024;
-	else
-		leadin = loop ? 4095 - (ATRAC3P_DELAY + end) % 2048 : 2048;
-	st.wav = &wav;
-	st.z = fmt.atrac3plus ? leadin - 2048 : (leadin - ATRAC3_OFFSET) % 1024;
-	st.start = start;
-	st.len = 0;
-	if (loop && end == wav.frames - 1 && end - start + 1 > (fmt.atrac3plus ? 18432 : 3072))
-		st.len = end - start + 1;   /* filled from the loop's start */
-	at3loop.on = loop;
-	at3loop.start = (uint32_t)start;
-	at3loop.end = (uint32_t)end;
+	opt.loop = loop;
+	opt.loop_start = (uint32_t)start;
+	opt.loop_end = (uint32_t)end;
+	opt.track = (long)track;
 
-	frames = fmt.atrac3plus ? encode_atrac3plus(&fmt, &st, &data)
-	                        : encode_atrac3(&fmt, &st, leadin, &data);
-	if (frames < 0)
-		return fail("encoding failed (out of memory?)");
-	if (!(f = fopen(path[1], "wb")))
-		return fail("cannot open %s for writing", path[1]);
-	bad = (oma ? oma_write_header(f, &fmt, (uint32_t)wav.frames, &tags)
-	           : at3_write_header(f, &fmt, (uint32_t)wav.frames, (uint32_t)frames, (uint32_t)leadin, &at3loop)) ||
-	      fwrite(data, fmt.block_align, frames, f) != (size_t)frames;
-	if (fclose(f) || bad) {
-		remove(path[1]);   /* no partial file */
-		return fail("cannot write %s", path[1]);
+	/* a dry run of the header: nothing is written for an input it refuses */
+	{
+		openat3_container container = oma ? OPENAT3_OMA : OPENAT3_AT3;
+		uint8_t *header;
+
+		if ((bad = openat3_header(container, (int)kbps, wav.channels, &opt, (uint64_t)wav.frames, &header, &n)))
+			return fail("%s", openat3_strerror(bad));
+		openat3_free(header);
+		if (!(f = fopen(path[1], "wb")))
+			return fail("cannot open %s for writing", path[1]);
+		bad = encode(&wav, f, container, (int)kbps, &opt);
 	}
-	free(data);
-	wav_free(&wav);
+	if (fclose(f) && !bad)
+		bad = WRITE_FAILED;
+	oa3_wav_free(&wav);
+	if (bad) {
+		remove(path[1]);   /* no partial file */
+		return bad == READ_FAILED ? fail("cannot read %s", path[0]) :
+		       bad == WRITE_FAILED ? fail("cannot write %s", path[1]) :
+		       fail("encoding failed: %s", openat3_strerror(bad));
+	}
 	return 0;
 }

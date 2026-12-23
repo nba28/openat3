@@ -15,7 +15,7 @@ if [ "$2" = -job ]; then
 		{ echo "sanitize: $n $r failed (see $o.log)"; exit 1; }
 	exit
 fi
-[ -d ref/sony ] || { echo "sanitize: no ref/sony" >&2; exit 1; }
+[ -d ref/sony ] || { echo "sanitize: no reference encodes, corpus run skipped"; exit 0; }
 mkdir -p $OUT
 for s in ref/sony/*.at3; do
 	f=${s##*/}
