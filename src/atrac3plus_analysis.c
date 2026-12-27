@@ -380,6 +380,10 @@ static void window_shapes(A3pAnalysis *a, int ch, int *shape)
 		kappa[b] = 1;
 		sigma[b] = 1;
 	}
+	/* History gain control: the sine window throughout, and neither it nor
+	 * join_shapes reads the measures. */
+	if (a->cfg.h)
+		return;
 	if (a->flags & 1 << 4) {     /* the coded block was found concentrated tones */
 		for (int b = 0; b < 16; b++) {
 			kappa[b] = 0;
@@ -420,8 +424,6 @@ static void window_shapes(A3pAnalysis *a, int ch, int *shape)
 		for (int b = 0; b < 16; b++)
 			shape[b] |= kappa[b] < limit[b] + delta;
 	}
-	if (a->cfg.h)
-		memset(shape, 0, 16 * sizeof(int));
 }
 
 /* Joint stereo: the channels' shapes made alike. */
