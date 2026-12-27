@@ -778,59 +778,72 @@ int a3p_put_unit_spectrum(BitWriter *bw, int t, const int *v, int n)
 	return (int)(bw->pos - start);
 }
 
-/* The unit's values as the symbols of table tab, for every table of its form. */
-static void make_symbols(A3pSymbols *s, const Atrac3pSpecCodeTab *tab, const int *v, int n)
+void a3p_unit_values(A3pUnitValues *s, const int *v, int n)
 {
-	int mask = (1 << tab->bits) - 1;
-
-	s->num_coeffs = tab->num_coeffs;
-	s->bits = tab->bits;
-	s->is_signed = tab->is_signed;
-	s->fits = 0;
-	for (int j = 0; j < n / tab->num_coeffs; j++) {
-		const int *c = v + j * tab->num_coeffs;
-		int sym = 0, signs = 0;
-
-		for (int i = 0; i < tab->num_coeffs; i++) {
-			int a = tab->is_signed ? c[i] : abs(c[i]);
-
-			if (tab->is_signed ? a < -(mask + 1) / 2 || a > mask / 2 : a > mask)
-				return;
-			sym |= (a & mask) << (i * tab->bits);
-			signs += !tab->is_signed && c[i];
-		}
-		s->sym[j] = (uint8_t)sym;
-		s->signs[j] = (uint8_t)signs;
+	s->v = v;
+	s->n = n;
+	s->lo = s->hi = s->nonzero = s->forms = 0;
+	for (int i = 0; i < n; i++) {
+		s->lo = v[i] < s->lo ? v[i] : s->lo;
+		s->hi = v[i] > s->hi ? v[i] : s->hi;
+		s->nonzero += v[i] != 0;
 	}
-	s->fits = 1;
 }
 
-int a3p_unit_spectrum_bits(A3pSymbols *s, int t, const int *v, int n)
+/* The unit's symbols in tables of tab's form, made when first asked for. */
+static const uint8_t *unit_symbols(A3pUnitValues *s, const Atrac3pSpecCodeTab *tab)
+{
+	int num_coeffs = tab->num_coeffs, bits = tab->bits, is_signed = tab->is_signed, mask = (1 << bits) - 1;
+	int nsym = s->n / num_coeffs, k = 0;
+	uint8_t *sym;
+
+	while (k < s->forms && (s->form[k].num_coeffs != num_coeffs || s->form[k].bits != bits ||
+	                        s->form[k].is_signed != is_signed))
+		k++;
+	if (k < s->forms)
+		return s->form[k].sym;
+	if (k == A3P_UNIT_FORMS)    /* more forms than a table set has: start over */
+		k = s->forms = 0;
+	s->forms++;
+	s->form[k].num_coeffs = num_coeffs;
+	s->form[k].bits = bits;
+	s->form[k].is_signed = is_signed;
+	sym = s->form[k].sym;
+	for (int j = 0; j < nsym; j++) {
+		const int *c = s->v + j * num_coeffs;
+		int a = 0;
+
+		for (int i = 0; i < num_coeffs; i++)
+			a |= ((is_signed ? c[i] : abs(c[i])) & mask) << (i * bits);
+		sym[j] = (uint8_t)a;
+	}
+	return sym;
+}
+
+int a3p_unit_spectrum_bits(A3pUnitValues *s, int t)
 {
 	const Atrac3pSpecCodeTab *tab = &atrac3p_spectra_tabs[t];
-	const Huff *h = &atrac3p_spec_huff[t];
-	int group = tab->group_size, bits = 0;
+	const uint8_t *len_of = atrac3p_spec_huff[t].len_of, *sym;
+	int group = tab->group_size, mask = (1 << tab->bits) - 1, nsym = s->n / tab->num_coeffs;
+	int bits = tab->is_signed ? 0 : s->nonzero;    /* the signs */
 
-	if (s->num_coeffs != tab->num_coeffs || s->bits != tab->bits || s->is_signed != tab->is_signed)
-		make_symbols(s, tab, v, n);
-	if (!s->fits)
+	if (tab->is_signed ? s->lo < -(mask + 1) / 2 || s->hi > mask / 2 : s->lo < -mask || s->hi > mask)
 		return -1;
-	for (int j = 0; j < n / tab->num_coeffs; j += group) {
+	sym = unit_symbols(s, tab);
+	for (int j = 0; j < nsym; j += group) {
 		if (group > 1) {
 			int any = 0;
 
 			for (int i = 0; i < group; i++)
-				any |= s->sym[j + i];
+				any |= sym[j + i];
 			bits++;
 			if (!any)
 				continue;
 		}
 		for (int i = 0; i < group; i++) {
-			int len = huff_len(h, s->sym[j + i]);
-
-			if (!len)
+			if (!len_of[sym[j + i]])
 				return -1;
-			bits += len + s->signs[j + i];
+			bits += len_of[sym[j + i]];
 		}
 	}
 	return bits;

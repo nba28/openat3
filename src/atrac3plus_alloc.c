@@ -104,12 +104,12 @@ static int table_index(const Block *b, int set, int t, int w)
 /* A unit's bits in every table of a set. */
 static void price_set(Block *b, int ch, int u, int set)
 {
-	const int *q = b->code.ch[ch].q + atrac3p_qu_to_spec_pos[u];
 	int w = b->code.ch[ch].wl[u];
-	A3pSymbols sym = { 0 };
+	A3pUnitValues v;
 
+	a3p_unit_values(&v, b->code.ch[ch].q + atrac3p_qu_to_spec_pos[u], unit_lines(u));
 	for (int t = 0; t < ntables(b); t++) {
-		int bits = a3p_unit_spectrum_bits(&sym, table_index(b, set, t, w), q, unit_lines(u));
+		int bits = a3p_unit_spectrum_bits(&v, table_index(b, set, t, w));
 
 		b->c[ch].cost[u][set * 8 + t] = bits < 0 ? NO_BITS : bits;
 	}

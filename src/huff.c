@@ -30,6 +30,7 @@ void oa3_huff_from_lens(Huff *h, int n, const uint8_t *lens, int lens_stride,
 		}
 		h->count[len]++;
 		h->index[h->sym[i]] = i;
+		h->len_of[h->sym[i]] = len;
 		code += 1u << (16 - len);
 	}
 }

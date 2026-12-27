@@ -245,16 +245,17 @@ static void check_spectrum_price(void)
 
 	for (int trial = 0; trial < 20000; trial++) {
 		int q[128], n = 16 << rnd(4), w = 1 + rnd(7), range = rnd(4) ? max_q[w] : 1 + rnd(40);
-		A3pSymbols sym = { 0 };
+		A3pUnitValues v;
 
 		for (int i = 0; i < n; i++)
 			q[i] = rnd(3) ? 0 : rnd(2 * range + 1) - range;
+		a3p_unit_values(&v, q, n);
 		for (int k = 0; k < 16; k++) {
 			BitWriter cnt = a3p_counter();
 			int t = (rnd(2) ? k : rnd(16)) * 7 + w - 1;
 			int bits = a3p_put_unit_spectrum(&cnt, t, q, n);
 
-			bad += a3p_unit_spectrum_bits(&sym, t, q, n) != bits;
+			bad += a3p_unit_spectrum_bits(&v, t) != bits;
 			none += bits < 0;
 		}
 	}
