@@ -448,23 +448,15 @@ static void sort_desc(const double *v, int *order)
 	}
 }
 
+/* A channel's subband energies, their order and its kind. The subbands'
+ * spectra are made when something looks at them (spectrum). */
 static void measure(const float (*hist)[A3P_HISTORY][128], A3pToneMeasures *m)
 {
 	m->total = 0;
 	for (int b = 0; b < 16; b++) {
-		const float *x = hist[b][4];
-		double sum = 0, max = 0;
-
-		m->e[b] = energy(x, W) / W;
+		m->e[b] = energy(hist[b][4], W) / W;
 		m->total += m->e[b];
-		power(x, m->pw[b]);
-		m->pk[b] = peak_bin(m->pw[b], NULL);
-		for (int k = 0; k < BINS; k++) {
-			sum += m->pw[b][k];
-			max = fmax(max, m->pw[b][k]);
-		}
-		m->pk_power[b] = max;
-		m->peakiness[b] = sum > 0 ? max / (sum / BINS) : 0;
+		m->has_pw[b] = 0;
 	}
 	sort_desc(m->e, m->order);
 	m->kind = NEITHER;
@@ -477,13 +469,35 @@ static void measure(const float (*hist)[A3P_HISTORY][128], A3pToneMeasures *m)
 		m->kind = FLAT;
 }
 
-/* Step 3: a channel's result, 0..3. */
-static int verify(const A3pToneMeasures *m, int relaxed)
+/* Subband b's power spectrum and peak, unless the frame has them already. Most
+ * frames need none, or those of a shared band. */
+static void spectrum(const float (*hist)[A3P_HISTORY][128], A3pToneMeasures *m, int b)
 {
-	double thr = relaxed ? 6 : 30, loud = m->pk_power[m->order[0]];
+	double sum = 0, max = 0;
+
+	if (m->has_pw[b])
+		return;
+	m->has_pw[b] = 1;
+	power(hist[b][4], m->pw[b]);
+	m->pk[b] = peak_bin(m->pw[b], NULL);
+	for (int k = 0; k < BINS; k++) {
+		sum += m->pw[b][k];
+		max = fmax(max, m->pw[b][k]);
+	}
+	m->pk_power[b] = max;
+	m->peakiness[b] = sum > 0 ? max / (sum / BINS) : 0;
+}
+
+/* Step 3: a channel's result, 0..3. */
+static int verify(const float (*hist)[A3P_HISTORY][128], A3pToneMeasures *m, int relaxed)
+{
+	double thr = relaxed ? 6 : 30, loud;
 
 	if (m->total < 1 || m->kind == NEITHER)
 		return m->total < 1 || !isfinite(m->total) ? 0 : 3;
+	for (int b = 0; b < 16; b++)
+		spectrum(hist, m, b);
+	loud = m->pk_power[m->order[0]];
 	/* loudest first, stopping at the first failure; within 8 bins includes 8 */
 	if (m->kind == CONCENTRATED) {
 		for (int i = 0; i < 16; i++) {
@@ -556,7 +570,7 @@ void atrac3plus_tones(A3pAnalysis *a)
 				ts->invert[b] = d < -11;
 			}
 			for (int ch = 0; ch < nch; ch++)
-				res |= verify(&cm[ch], a->flags & 2);
+				res |= verify((const float (*)[A3P_HISTORY][128])a->hist[ch], &cm[ch], a->flags & 2);
 			decision = res;
 			if (decision == 1 || decision == 2)
 				ts->num_bands = 16;
@@ -691,6 +705,8 @@ void atrac3plus_tones(A3pAnalysis *a)
 				s[j] = j >= p0 && j < p1 ? l : 0;
 			}
 			if (shared) {
+				for (int k = 0; k < 2; k++)
+					spectrum((const float (*)[A3P_HISTORY][128])a->hist[k], &cm[k], b);
 				sc.pl = cm[0].pw[b];
 				sc.pr = cm[1].pw[b];
 			}

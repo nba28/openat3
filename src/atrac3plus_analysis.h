@@ -117,6 +117,7 @@ typedef struct {
 typedef struct {
 	double e[16], pk_power[16], peakiness[16], pw[16][A3P_TONE_BINS], total;
 	int pk[16], order[16], kind;
+	int has_pw[16];            /* the subband's pw, pk, pk_power and peakiness are made */
 } A3pToneMeasures;
 
 typedef struct {
