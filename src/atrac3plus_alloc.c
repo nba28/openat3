@@ -711,8 +711,11 @@ static void start_levels(Block *b)
 				if (u >= 18 && (M <= 12 || (M <= 15 && u >= 22) || (M <= 18 && u >= 24)))
 					lam++;
 			}
-			c->lam[u] = lam > 15 ? 15 : lam;
-			price_unit(b, ch, u);
+			lam = lam > 15 ? 15 : lam;
+			if (lam != c->lam[u]) {    /* else the estimate's lines and prices stand */
+				c->lam[u] = lam;
+				price_unit(b, ch, u);
+			}
 		}
 	}
 }
