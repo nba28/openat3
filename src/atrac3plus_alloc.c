@@ -101,7 +101,27 @@ static int table_index(const Block *b, int set, int t, int w)
 	return (set * 8 + t) * 7 + w - 1;
 }
 
-/* Quantises a unit and prices it in every table of both sets. */
+/* A unit's bits in every table of a set. */
+static void price_set(Block *b, int ch, int u, int set)
+{
+	int w = b->code.ch[ch].wl[u], first = atrac3p_qu_to_spec_pos[u];
+
+	for (int t = 0; t < ntables(b); t++) {
+		BitWriter cnt = a3p_counter();
+		int bits = a3p_put_unit_spectrum(&cnt, table_index(b, set, t, w), b->code.ch[ch].q + first, unit_lines(u));
+
+		b->c[ch].cost[u][set * 8 + t] = bits < 0 ? NO_BITS : bits;
+	}
+}
+
+/* The table set whose prices are read: set 0 until choose_sets, which prices
+ * set 1 as well; then the channel's own. */
+static int set_of(const Block *b, int ch)
+{
+	return b->sets_chosen ? b->code.ch[ch].table_set : 0;
+}
+
+/* Quantises a unit and prices it in every table of that set. */
 static void price_unit(Block *b, int ch, int u)
 {
 	Chan *c = &b->c[ch];
@@ -124,13 +144,7 @@ static void price_unit(Block *b, int ch, int u)
 			q[i] = v > max_q[w] ? max_q[w] : v < -max_q[w] ? -max_q[w] : v;
 		}
 	}
-	for (int set = 0; set < 2; set++)
-		for (int t = 0; t < ntables(b); t++) {
-			BitWriter cnt = a3p_counter();
-			int bits = a3p_put_unit_spectrum(&cnt, table_index(b, set, t, w), q, n);
-
-			c->cost[u][set * 8 + t] = bits < 0 ? NO_BITS : bits;
-		}
+	price_set(b, ch, u, set_of(b, ch));
 }
 
 /* The cheapest table of a set for a unit (the first on a tie). */
@@ -142,11 +156,6 @@ static int best_table(const Block *b, int ch, int u, int set)
 		if (b->c[ch].cost[u][set * 8 + t] < b->c[ch].cost[u][set * 8 + best])
 			best = t;
 	return best;
-}
-
-static int set_of(const Block *b, int ch)
-{
-	return b->sets_chosen ? b->code.ch[ch].table_set : 0;
 }
 
 static int unit_bits(const Block *b, int ch, int u)
@@ -773,10 +782,12 @@ static void choose_sets(Block *b)
 	for (int ch = 0; ch < b->nch; ch++) {
 		int sum[2] = { 0, 0 };
 
-		for (int set = 0; set < 2; set++)
-			for (int u = 0; u < b->code.nq; u++)
-				if (b->code.ch[ch].wl[u])
+		for (int u = 0; u < b->code.nq; u++)
+			if (b->code.ch[ch].wl[u]) {
+				price_set(b, ch, u, 1);
+				for (int set = 0; set < 2; set++)
 					sum[set] += b->c[ch].cost[u][set * 8 + best_table(b, ch, u, set)];
+			}
 		b->code.ch[ch].table_set = sum[1] < sum[0];
 	}
 	b->sets_chosen = 1;
