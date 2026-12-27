@@ -984,8 +984,8 @@ static void raise_wordlens(Block *b, int B)
 			int ch = b->order[i] >> 5, u = b->order[i] & 31, w = b->code.ch[ch].wl[u];
 			int mu_u = unit_lines(u) / 16 > mu ? unit_lines(u) / 16 : mu;
 
-			if (stopped[i] || total(b) > B - mu_u || !w || w >= b->c[ch].Wmax[u] ||
-			    b->c[ch].lam[u] >= 15)
+			if (stopped[i] || !w || w >= b->c[ch].Wmax[u] || b->c[ch].lam[u] >= 15 ||
+			    total(b) > B - mu_u)
 				continue;
 			stopped[i] = !trial_wordlen(b, ch, u, B);
 		}
