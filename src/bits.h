@@ -35,9 +35,13 @@ static inline void bw_put(BitWriter *bw, uint32_t val, int n)
 		bw->pos += n;
 		return;
 	}
-	for (int i = n - 1; i >= 0; i--, bw->pos++)
-		if (val >> i & 1)
-			bw->buf[bw->pos >> 3] |= 0x80 >> (bw->pos & 7);
+	while (n > 0) {
+		int room = 8 - (int)(bw->pos & 7), k = n < room ? n : room;   /* bits for this byte */
+
+		bw->buf[bw->pos >> 3] |= (val >> (n - k) & ((1u << k) - 1)) << (room - k);
+		bw->pos += k;
+		n -= k;
+	}
 }
 
 void oa3_br_init(BitReader *br, const uint8_t *buf, size_t size);
