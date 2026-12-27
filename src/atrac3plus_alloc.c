@@ -49,6 +49,7 @@ typedef struct {
 	float S;
 	int fixed;                /* bits of the sections the fit leaves alone */
 	int wl_bits, ct_bits;
+	int wl_ch[2];             /* wl_bits by channel, once the fit has priced them */
 	int sets_chosen;          /* levels raised: each channel's table set */
 	int tables_fixed;
 	int sigma, spec;          /* the estimate: side and spectrum bits */
@@ -186,17 +187,17 @@ static int total(const Block *b)
 	return t;
 }
 
-static int wl_section(const Block *b)
+/* Prices the word lengths after a change in channel from: channel 1's coding
+ * leans on channel 0's word lengths, channel 0's only on its own. */
+static void price_wordlens(Block *b, int from)
 {
-	int bits = 0;
-
-	for (int ch = 0; ch < b->nch; ch++) {
+	for (int ch = from; ch < b->nch; ch++) {
 		BitWriter cnt = a3p_counter();
 
 		a3p_put_wordlens(&cnt, &b->code, ch);
-		bits += (int)cnt.pos;
+		b->wl_ch[ch] = (int)cnt.pos;
 	}
-	return bits;
+	b->wl_bits = b->wl_ch[0] + (b->stereo ? b->wl_ch[1] : 0);
 }
 
 static int ct_section(const Block *b)
@@ -754,7 +755,7 @@ static void shift_wordlens(Block *b, int B)
 		if (tr < 7)
 			sigma += d * step;
 	}
-	b->wl_bits = wl_section(b);
+	price_wordlens(b, 0);
 }
 
 /* A unit that may have its level raised when over budget. */
@@ -898,7 +899,7 @@ static void make_order(Block *b)
 }
 
 typedef struct {
-	int wl, lam, ct, wl_bits, ct_bits, cost[16];
+	int wl, lam, ct, wl_bits, wl_ch[2], ct_bits, cost[16];
 	int q[128];
 } Saved;
 
@@ -910,6 +911,7 @@ static void save_unit(const Block *b, int ch, int u, Saved *s)
 	s->lam = b->c[ch].lam[u];
 	s->ct = b->code.ch[ch].ct[u];
 	s->wl_bits = b->wl_bits;
+	memcpy(s->wl_ch, b->wl_ch, sizeof(s->wl_ch));
 	s->ct_bits = b->ct_bits;
 	memcpy(s->cost, b->c[ch].cost[u], sizeof(s->cost));
 	memcpy(s->q, b->code.ch[ch].q + first, unit_lines(u) * sizeof(int));
@@ -923,6 +925,7 @@ static void restore_unit(Block *b, int ch, int u, const Saved *s)
 	b->c[ch].lam[u] = s->lam;
 	b->code.ch[ch].ct[u] = s->ct;
 	b->wl_bits = s->wl_bits;
+	memcpy(b->wl_ch, s->wl_ch, sizeof(b->wl_ch));
 	b->ct_bits = s->ct_bits;
 	memcpy(b->c[ch].cost[u], s->cost, sizeof(s->cost));
 	memcpy(b->code.ch[ch].q + first, s->q, unit_lines(u) * sizeof(int));
@@ -955,7 +958,7 @@ static int trial_wordlen(Block *b, int ch, int u, int B)
 	b->code.ch[ch].wl[u]++;
 	price_unit(b, ch, u);
 	retable(b, ch, u);
-	b->wl_bits = wl_section(b);
+	price_wordlens(b, ch);
 	if (total(b) <= B)
 		return 1;
 	restore_unit(b, ch, u, &s);
