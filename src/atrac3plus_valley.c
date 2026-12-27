@@ -96,6 +96,8 @@ typedef struct {
 	int root_s, root_e;
 	A3pStepRecords *frames;     /* F1, F2, F3 */
 	long *order;
+	double measure[96];         /* measure_at()'s answers so far */
+	char measured[96];
 } Search;
 
 static int peak_group(const Search *sr, int from, int to)
@@ -108,10 +110,15 @@ static int peak_group(const Search *sr, int from, int to)
 	return n;
 }
 
-/* The transient measure at the step between groups j and j + 1. */
-static double measure_at(const Search *sr, int j)
+/* The transient measure at the step between groups j and j + 1. A part asks
+ * again at the end it has in common with its parent. */
+static double measure_at(Search *sr, int j)
 {
-	return transient(sr->x + 4 * (j + 2) - 12);
+	if (!sr->measured[j]) {
+		sr->measure[j] = transient(sr->x + 4 * (j + 2) - 12);
+		sr->measured[j] = 1;
+	}
+	return sr->measure[j];
 }
 
 /* Inserts record i into the list: by location, highest first (so the first met
@@ -446,7 +453,7 @@ void atrac3plus_valley(A3pAnalysis *a, int coded, int shape[2][16])
 						fr[k].r[i].pair = -1;
 			a->gain[ch][b].pts.num_points = 0;
 			if (b < coded) {
-				Search sr = { a->hist[ch][b][2], { 0 }, 0, 0, fr, &a->step_order };
+				Search sr = { a->hist[ch][b][2], { 0 }, 0, 0, fr, &a->step_order, { 0 }, { 0 } };
 
 				split(&sr);
 				shortlist(fr);
