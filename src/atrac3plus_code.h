@@ -56,6 +56,17 @@ int a3p_spec_table(const A3pBlockCode *b, int ch, int u);
  * bits, or -1 if the table cannot code them. */
 int a3p_put_unit_spectrum(BitWriter *bw, int t, const int *q, int n);
 
+/* A unit's values as a table's symbols: tables whose symbols have the same form
+ * (values a symbol, bits a value, signed or not) take the same ones. */
+typedef struct {
+	int num_coeffs, bits, is_signed;   /* the form; num_coeffs 0: none made yet */
+	int fits;                          /* the form can hold every value */
+	uint8_t sym[128], signs[128];      /* each symbol, and the sign bits after it */
+} A3pSymbols;
+/* The bits a3p_put_unit_spectrum would write, or its -1, without a writer.
+ * s is zero for a unit's first table and passed on to its others. */
+int a3p_unit_spectrum_bits(A3pSymbols *s, int t, const int *q, int n);
+
 int a3p_put_flags(BitWriter *bw, const int *f, int n);
 int a3p_put_wordlens(BitWriter *bw, const A3pBlockCode *b, int ch);
 int a3p_put_scalefactors(BitWriter *bw, const A3pBlockCode *b, int ch);

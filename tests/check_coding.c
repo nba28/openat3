@@ -237,6 +237,30 @@ static void check_writer(void)
 	CHECK(bad == 0 && masters > 0);
 }
 
+/* The spectrum's price is what the writer writes, in every table, also for
+ * values a table cannot code. */
+static void check_spectrum_price(void)
+{
+	int bad = 0, none = 0;
+
+	for (int trial = 0; trial < 20000; trial++) {
+		int q[128], n = 16 << rnd(4), w = 1 + rnd(7), range = rnd(4) ? max_q[w] : 1 + rnd(40);
+		A3pSymbols sym = { 0 };
+
+		for (int i = 0; i < n; i++)
+			q[i] = rnd(3) ? 0 : rnd(2 * range + 1) - range;
+		for (int k = 0; k < 16; k++) {
+			BitWriter cnt = a3p_counter();
+			int t = (rnd(2) ? k : rnd(16)) * 7 + w - 1;
+			int bits = a3p_put_unit_spectrum(&cnt, t, q, n);
+
+			bad += a3p_unit_spectrum_bits(&sym, t, q, n) != bits;
+			none += bits < 0;
+		}
+	}
+	CHECK(bad == 0 && none > 0);
+}
+
 static float gauss(void)
 {
 	float s = 0;
@@ -430,6 +454,7 @@ int check_coding(void)
 {
 	atrac3p_init_tables();
 	check_writer();
+	check_spectrum_price();
 	check_alloc();
 	check_formats();
 	return failed;
