@@ -9,6 +9,7 @@
  * bit count, so it is never kept.
  */
 
+#include <assert.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -53,13 +54,18 @@ typedef struct {
 	int found;
 } Cheapest;
 
-static int cheaper(Cheapest *c, const BitWriter *cnt)
+static int cheaper_bits(Cheapest *c, long bits)
 {
-	if (cnt->pos >= NONE || (c->found && (long)cnt->pos >= c->best))
+	if (bits >= NONE || (c->found && bits >= c->best))
 		return 0;
-	c->best = (long)cnt->pos;
+	c->best = bits;
 	c->found = 1;
 	return 1;
+}
+
+static int cheaper(Cheapest *c, const BitWriter *cnt)
+{
+	return cheaper_bits(c, (long)cnt->pos);
 }
 
 int a3p_put_flags(BitWriter *bw, const int *f, int n)
@@ -209,14 +215,51 @@ static void wl_emit(BitWriter *bw, const A3pBlockCode *b, int ch, const WlCode *
 			bw_put(bw, row[u], 1);
 }
 
-/* Tries candidate c, keeping it in best if cheaper. */
-static void wl_try(Cheapest *ch_, WlCode *best, const WlCode *c, const A3pBlockCode *b, int ch,
-                   const int *row, int *best_row)
+/* The bits wl_emit writes for candidate c. */
+static long wl_count(const A3pBlockCode *b, int ch, const WlCode *c, const int *row)
 {
 	BitWriter cnt = a3p_counter();
 
 	wl_emit(&cnt, b, ch, c, row);
-	if (cheaper(ch_, &cnt)) {
+	return (long)cnt.pos;
+}
+
+/* The bits around a candidate's values: mode, row, fill mode with its counts,
+ * and a fill's flags. */
+static long wl_frame(const A3pBlockCode *b, int ch, const WlCode *c)
+{
+	int row = (c->mode == 1 && !ch) || c->mode == 3 ? 2 : 0;
+
+	return 2 + row + 2 + (c->fill ? 5 : 0) + (c->fill == 3 ? 2 : 0) + (c->fill == 2 && ch ? b->nq - c->n : 0);
+}
+
+/* sum[v][i]: the bits of the first i of n symbols in word-length table v; NONE
+ * once a symbol has no code there. */
+static void wl_sums(const int *sym, int n, long sum[4][33])
+{
+	for (int v = 0; v < 4; v++) {
+		sum[v][0] = 0;
+		for (int i = 0; i < n; i++) {
+			int len = huff_len(&atrac3p_wl_huff[v], sym[i]);
+
+			sum[v][i + 1] = len && sum[v][i] < NONE ? sum[v][i] + len : NONE;
+		}
+	}
+}
+
+/* Tries candidate c, which takes bits bits, keeping it in best if cheaper. The
+ * search prices most candidates without writing them; make sanitize checks
+ * every price against wl_emit. */
+static void wl_try(Cheapest *cost, WlCode *best, const WlCode *c, long bits, const A3pBlockCode *b,
+                   int ch, const int *row, int *best_row)
+{
+#ifdef OPENAT3_CHECK_PRICES
+	assert(bits < NONE ? bits == wl_count(b, ch, c, row) : wl_count(b, ch, c, row) >= NONE);
+#else
+	(void)b;
+	(void)ch;
+#endif
+	if (cheaper_bits(cost, bits)) {
 		*best = *c;
 		memcpy(best_row, row, 33 * sizeof(int));
 	}
@@ -238,22 +281,27 @@ static int wl_row(const A3pBlockCode *b, int ch, int k, int *row)
 
 int a3p_put_wordlens(BitWriter *bw, const A3pBlockCode *b, int ch)
 {
+	const int *w = b->ch[ch].wl, *w0 = b->ch[0].wl;
 	Cheapest cost = { 0, 0 };
 	WlCode best = { 0 }, c;
-	int row[33], best_row[33], n, split, nq = b->nq;
+	int row[33], best_row[33], sym[32], n, split, nq = b->nq;
+	long sum[4][33];
 
 	wl_row(b, ch, 0, row);
-	wl_try(&cost, &best, &best, b, ch, row, best_row);
+	wl_try(&cost, &best, &best, wl_count(b, ch, &best, row), b, ch, row, best_row);
 	if (b->tonal)
 		goto out;
 	/* mode 1 */
 	if (ch) {
+		for (int i = 0; i < nq; i++)
+			sym[i] = (w[i] - w0[i]) & 7;
+		wl_sums(sym, nq, sum);
 		for (int f = 0; f < 4; f++) {
 			if ((n = fill_count(row, nq, ch, f, &split)) < 0)
 				continue;
 			for (int v = 0; v < 4; v++) {
 				c = (WlCode){ .mode = 1, .fill = f, .n = n, .split = split, .vlc = v };
-				wl_try(&cost, &best, &c, b, ch, row, best_row);
+				wl_try(&cost, &best, &c, wl_frame(b, ch, &c) + (n ? 2 + sum[v][n] : 0), b, ch, row, best_row);
 			}
 		}
 	} else if (!b->profile_r) {
@@ -280,7 +328,8 @@ int a3p_put_wordlens(BitWriter *bw, const A3pBlockCode *b, int ch)
 						continue;
 					c = (WlCode){ .mode = 1, .row = k, .fill = f, .n = n, .split = split,
 					              .pos = t, .bits = bits, .min = t < n ? lo : 0 };
-					wl_try(&cost, &best, &c, b, ch, row, best_row);
+					wl_try(&cost, &best, &c, wl_frame(b, ch, &c) + 10 + 3 * t + bits * (n - t), b, ch, row,
+					       best_row);
 				}
 			}
 		}
@@ -288,23 +337,26 @@ int a3p_put_wordlens(BitWriter *bw, const A3pBlockCode *b, int ch)
 	/* mode 2 */
 	wl_row(b, ch, 0, row);
 	if (ch) {
+		for (int i = 0; i < nq; i++)
+			sym[i] = (w[i] - w0[i] - (i ? w[i - 1] - w0[i - 1] : 0)) & 7;
+		wl_sums(sym, nq, sum);
 		for (int f = 0; f < 4; f++) {
 			if ((n = fill_count(row, nq, ch, f, &split)) < 0)
 				continue;
 			for (int v = 0; v < 4; v++) {
 				c = (WlCode){ .mode = 2, .fill = f, .n = n, .split = split, .vlc = v };
-				wl_try(&cost, &best, &c, b, ch, row, best_row);
+				wl_try(&cost, &best, &c, wl_frame(b, ch, &c) + (n ? 2 + sum[v][n] : 0), b, ch, row, best_row);
 			}
 		}
 	} else if (!b->profile_r) {
-		int mean[10], sum[10] = { 0 }, pred[32];
+		int mean[10], total[10] = { 0 }, pred[32];
 
 		/* the block's shape groups, each over its full size: units past
 		 * the block's count 0 */
 		for (int u = 0; u < nq; u++)
-			sum[atrac3p_qu_num_to_seg[u]] += row[u];
+			total[atrac3p_qu_num_to_seg[u]] += row[u];
 		for (int g = 0; g < 10; g++)
-			mean[g] = (int)((double)sum[g] / (g == 9 ? 5 : 3) + 0.5);
+			mean[g] = (int)((double)total[g] / (g == 9 ? 5 : 3) + 0.5);
 		row[32] = mean[0];
 		for (int f = 0; f < 4; f++) {
 			int groups, shape = 0, bad = 0;
@@ -336,7 +388,7 @@ int a3p_put_wordlens(BitWriter *bw, const A3pBlockCode *b, int ch)
 				for (int v = 0; v < 2; v++) {
 					c = (WlCode){ .mode = 2, .fill = f, .n = n, .split = split, .vlc = v,
 					              .pairs = pairs, .shape = shape };
-					wl_try(&cost, &best, &c, b, ch, row, best_row);
+					wl_try(&cost, &best, &c, wl_count(b, ch, &c, row), b, ch, row, best_row);
 				}
 		}
 	}
@@ -344,12 +396,15 @@ int a3p_put_wordlens(BitWriter *bw, const A3pBlockCode *b, int ch)
 	for (int k = 0; k < 4; k++) {
 		if (!wl_row(b, ch, k, row))
 			continue;
+		for (int i = 1; i < nq; i++)
+			sym[i] = (row[i] - row[i - 1]) & 7;
+		wl_sums(sym + 1, nq - 1, sum);
 		for (int f = 0; f < 4; f++) {
 			if ((n = fill_count(row, nq, ch, f, &split)) < 0)
 				continue;
 			for (int v = 0; v < 4; v++) {
 				c = (WlCode){ .mode = 3, .row = k, .fill = f, .n = n, .split = split, .vlc = v };
-				wl_try(&cost, &best, &c, b, ch, row, best_row);
+				wl_try(&cost, &best, &c, wl_frame(b, ch, &c) + (n ? 5 + sum[v][n - 1] : 0), b, ch, row, best_row);
 			}
 		}
 	}

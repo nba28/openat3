@@ -72,8 +72,9 @@ compare: all
 measure: all
 	sh tests/measure.sh
 
-# ASan/UBSan build in build/sanitize, its make check and a corpus run
-SANITIZE = -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined
+# ASan/UBSan build in build/sanitize, its make check and a corpus run; it also
+# checks the prices the ATRAC3plus writer works out against what it writes
+SANITIZE = -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -DOPENAT3_CHECK_PRICES
 sanitize:
 	CFLAGS="$(SANITIZE)" $(MAKE) B=$(B)/sanitize all check
 	sh tests/sanitize.sh $(B)/sanitize
